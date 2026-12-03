@@ -459,6 +459,18 @@
       "next": "C3: add -RepairModel (default sonnet) to Invoke-HandoffRepair in Start-AgentLoop.ps1, log it on the repair line, extend the repair-* scenarios in tests/Test-AgentLoop.ps1",
       "nextLabel": "C3",
       "owner": "Review and commit C1 and C2 (same files: Start-AgentLoop.ps1, tests/Test-AgentLoop.ps1) plus the release 0.2/0.3 roadmap edits; X4 live Start-Agent check when convenient (non-blocking)"
+    },
+    {
+      "type": "handoff",
+      "recordedAt": "2026-12-03T04:49:04-05:00",
+      "summary": "Docs: README.md and ROADMAP.md rewritten for accuracy and structure",
+      "did": "README.md rewritten: purpose and three goals, Status table separating stand-in from live verification, updated flow diagram (boundary, lint, repair, tests), full Start-Agent parameter table (BoundaryLimit, NoBrief, BriefMaxChars, NoRepair, TestCommand, TestTimeoutSec, StopOnTestFailures, NoUpdate, UpdateOnly), Between-sessions section, live startup numbers, summary and file tables; removed stale reinstall and planned Stop-gating claims. ROADMAP.md: Product Intent sharpened, Current State Summary split into built / stand-in / live / not live / gaps / next, D1 wording clarified, new X5 (report shows testFailStreak) and X6 (live 0.3 until-done check) non-blockers, stale reinstall guardrail replaced. No code changes.",
+      "verified": "Invoke-RoadmapValidation.ps1 -FailOnError: score 100, L4, 0 errors, the 2 known R011 warnings. Not run: markdownlint (npx call blocked), tests (no code changed).",
+      "progress": "Roadmap progress appended: 16/27 items done, phases 0/0, 11 open-items left -> docs/ROADMAP-PROGRESS.md",
+      "safeToProceed": "yes; docs only, uncommitted",
+      "next": "C3: add -RepairModel (default sonnet) to Invoke-HandoffRepair in Start-AgentLoop.ps1, log it on the repair line, extend the repair-* scenarios in tests/Test-AgentLoop.ps1",
+      "nextLabel": "C3",
+      "owner": "Review and commit README.md and ROADMAP.md; X4 and X6 live checks when convenient"
     }
   ]
 }

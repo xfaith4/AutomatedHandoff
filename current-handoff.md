@@ -2,6 +2,15 @@
 
 > Active operational context only. Newest entry first.
 
+## 2026-12-03 — Docs: README.md and ROADMAP.md rewritten for accuracy and structure (C3 next)
+
+- **Did:** README.md rewritten: purpose and three goals, Status table separating stand-in from live verification, updated flow diagram (boundary, lint, repair, tests), full Start-Agent parameter table (BoundaryLimit, NoBrief, BriefMaxChars, NoRepair, TestCommand, TestTimeoutSec, StopOnTestFailures, NoUpdate, UpdateOnly), Between-sessions section, live startup numbers, summary and file tables; removed stale reinstall and planned Stop-gating claims. ROADMAP.md: Product Intent sharpened, Current State Summary split into built / stand-in / live / not live / gaps / next, D1 wording clarified, new X5 (report shows testFailStreak) and X6 (live 0.3 until-done check) non-blockers, stale reinstall guardrail replaced. No code changes.
+- **Verified:** Invoke-RoadmapValidation.ps1 -FailOnError: score 100, L4, 0 errors, the 2 known R011 warnings. Not run: markdownlint (npx call blocked), tests (no code changed).
+- **Progress:** Roadmap progress appended: 16/27 items done, phases 0/0, 11 open-items left -> docs/ROADMAP-PROGRESS.md
+- **Safe to proceed:** yes; docs only, uncommitted
+- **Next:** C3: add -RepairModel (default sonnet) to Invoke-HandoffRepair in Start-AgentLoop.ps1, log it on the repair line, extend the repair-* scenarios in tests/Test-AgentLoop.ps1
+- **Owner:** Review and commit README.md and ROADMAP.md; X4 and X6 live checks when convenient
+
 ## 2026-12-01 — C2: last test result in the session brief, -StopOnTestFailures blocks until-done (C3 next)
 
 - **Did:** Start-AgentLoop.ps1: New-SessionBrief takes the previous session.tests and streak and writes a Tests after the previous session section (result, log, first 10 failure lines, fix-first line) before the roadmap part; testFailStreak counter logged on the session line; -StopOnTestFailures <n> (else stopOnTestFailures in .claude/agent-loop.json, 0 = off) makes an until-done item end blocked with decision tests failed after n sessions in a row; loop-start logs stopOnTestFailures; Tests row shows the streak. Start-Agent.ps1 passes -StopOnTestFailures through. tests/Test-AgentLoop.ps1: tests-brief, tests-stop, tests-stop-reset, tests-nostop, tests-stop-config. ROADMAP.md C2 stamped done; CLAUDE.md documented

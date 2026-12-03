@@ -79,7 +79,15 @@ AUTHORING RULES (not rendered as a section; parsers and agents should still read
 
 ## 1. Product Intent
 
-AutomatedHandoff is the context-rotation loop (`Start-Agent`, `Start-AgentLoop.ps1`) plus the `context-guard.ps1` hook. Together they run `claude -p /handoff` headless against any of Ben's repositories. When context passes a limit, the session writes a handoff and stops, and a fresh session picks up from it. The aim is many unattended sessions in a row, each one cheap to start, each one leaving a handoff that is accurate, with the log and report showing why every rotation, stop and retry happened.
+AutomatedHandoff is the context-rotation loop (`Start-Agent`, `Start-AgentLoop.ps1`) plus the `context-guard.ps1` hook. Together they run `claude -p /handoff` headless against any of Ben's repositories. When context passes a limit, or an item closes well into the budget, the session writes a handoff and stops, and a fresh session picks up from it.
+
+The aim is many unattended sessions in a row with three properties:
+
+- **Cheap to start:** each session pays as little fixed context as possible and gets its state from a loop-built brief, not from rediscovery.
+- **Trustworthy handoffs:** each session leaves a handoff that the loop has checked (lint, repair, tests), not one taken on trust.
+- **Explainable:** every rotation, stop, retry and repair is logged and shows in the report.
+
+It is a personal tool for Windows and PowerShell 7. It is not a general agent framework, and it does not replace the `/handoff` command or `Add-RunHandoffEntry.ps1`; it drives them.
 
 ---
 
@@ -95,7 +103,14 @@ AutomatedHandoff is the context-rotation loop (`Start-Agent`, `Start-AgentLoop.p
 
 ## 3. Current State Summary
 
-The loop, the guard, until-done mode, the run log, the HTML report and the model-written summary all exist, and 75 stand-in scenarios pass in `tests/Test-AgentLoop.ps1`. Release 0.1 is done (2026-11-11): no MCP servers by default (0 in live runs), a split first-call cache metric, a loop-built session brief passed with `--append-system-prompt-file`, and a Stop guard that only blocks inside loop runs. Release 0.2 is done (2026-11-30): a regex lint of the handoff's top entry that the Stop guard enforces once, rotation at the item boundary, a JSON rotation reason in `rotate.flag`, and a one-shot handoff repair via `--resume`; X2 (multi-result sessions) is fixed. Remaining gap: the loop never checks whether a "Verified:" line is still true. Release 0.3 closes it by running the repo's tests between sessions: C1 (2026-12-01) runs `-TestCommand` after each session and logs `session.tests`; C2 (2026-12-01) puts the result in the next brief and, with `-StopOnTestFailures <n>`, stops an until-done run as `blocked` after n failing runs in a row. C3 (a cheaper `-RepairModel`) is next.
+As of 2026-12-03:
+
+- **Built:** the loop, the guard, until-done mode, the run log, the HTML report and the model-written summary (before this roadmap); release 0.1 (no MCP servers by default, split cache metric, loop-built session brief, loop-only Stop guard); release 0.2 (handoff lint enforced once by the Stop guard, item-boundary rotation, JSON rotation reason, one-shot `--resume` repair); X2 (multi-result sessions); X3 (`Start-Agent` auto-update); and C1 and C2 of release 0.3 (`-TestCommand` between sessions, result in the next brief, `-StopOnTestFailures`). All of it is committed.
+- **Verified by stand-in:** 75 scenarios in `tests/Test-AgentLoop.ps1` pass against `tests/Fake-Claude.ps1`, covering every item above.
+- **Verified live:** release 0.1 only. Two single-session runs on MyFinancialLedger on 2026-11-11 (A1 with the brief, A7 without it) showed 0 MCP servers, about 48k first-call context, and the first edit at call 20 vs 30. That is n=1 per arm, on different items.
+- **Not verified live:** everything from release 0.2 onward (X4), test commands and `-StopOnTestFailures` (X6), and an end-to-end until-done run on a real roadmap (X6).
+- **Known gaps:** the lint checks the handoff's shape, not its truth, so only `-TestCommand` checks claims. The report doesn't show `testFailStreak` (X5). The 100k `-BoundaryLimit` default is untuned.
+- **Next:** C3 (`-RepairModel`), which closes release 0.3.
 
 ---
 
@@ -163,6 +178,8 @@ _Exactly one row above should show `active`. If a second release needs to become
 #### Known issues
 
 - X4: release 0.2's live check (a real `--resume` repair, boundary-limit tuning) is still an owner run; it does not block C1-C3.
+- X5: C2 logs `testFailStreak`, but `AgentLoopReport.html` does not show it yet.
+- X6: C1 and C2 have run only against the stand-in CLI; a live until-done run with a real test command is an owner run.
 
 ## Release 0.4 — Handoff snapshot and a commit per item
 
@@ -176,7 +193,7 @@ _Exactly one row above should show `active`. If a second release needs to become
 
 #### Engineering milestones
 
-- [ ] [[D1]] review.md snapshot work: `Add-RunHandoffEntry.ps1` writes a replaceable active snapshot with an atomic write that keeps the previous one, and history stays in `handoff-log.json`. Approved 2026-11-11.
+- [ ] [[D1]] Active handoff snapshot (spec: `review.md`): `Add-RunHandoffEntry.ps1` writes a replaceable active snapshot with an atomic write that keeps the previous one, and history stays in `handoff-log.json`. Approved 2026-11-11.
       `check: pwsh -NoProfile -File tests/Test-AgentLoop.ps1`
 - [ ] [[D2]] Trim the MyFinancialLedger handoff to the snapshot format once D1 lands. Approved 2026-11-11. (depends: D1)
       `check: Start-Agent F:\Development\20_Staging\Financial\MyFinancialLedger -Max 1`
@@ -309,6 +326,10 @@ Live result: A1 with the brief reached its first edit at call 20 with 84,905 con
       `check: pwsh -NoProfile -File tests/Test-AgentLoop.ps1`
 - [ ] [[X4]] Live check of release 0.2 (owner run): after `Start-Agent -UpdateOnly`, one `Start-Agent` run on MyFinancialLedger whose `session` lines carry `rotateReason` and `handoffLint`; if a `repair` line appears, confirm its `repairSessionId` matches the session and its first-call cache read is high; record the context at boundary rotations to tune the 100k `-BoundaryLimit` default. [non-blocker]
       `check: Start-Agent F:\Development\20_Staging\Financial\MyFinancialLedger -Max 1`
+- [ ] [[X5]] `AgentLoopReport.html` shows `session.testFailStreak` in the session detail and next to the Tests column; a scenario report renders it. (depends: C2) [non-blocker]
+      `check: pwsh -NoProfile -File tests/Test-AgentLoop.ps1`
+- [ ] [[X6]] Live check of release 0.3 (owner run): one `Start-Agent -UntilDone -Max 3 -TestCommand <repo tests> -StopOnTestFailures 2` run on MyFinancialLedger; confirm `session.tests` on every session line, the tests section in the session-2 brief, and an until-done stop reason (`done`, `blocked` or `stalled`) on `loop-end`. (depends: C2) [non-blocker]
+      `check: Start-Agent F:\Development\20_Staging\Financial\MyFinancialLedger -UntilDone -Max 3`
 
 ---
 
@@ -317,7 +338,8 @@ Live result: A1 with the brief reached its first edit at call 20 with 84,905 con
 - Only one release may carry `Status: active` at a time; the active-release blockquote in Section 5 is the sole source of truth for this.
 - No efficiency milestone counts as done on stand-in results alone if it claims a live improvement; it needs a live `startup` comparison.
 - Every new loop decision writes a log field before it gets a report view; nothing is shown that isn't in `agent-loop.log.jsonl`.
-- Edits here change nothing until the files are reinstalled into `~/.claude/agent-loop`.
+- Source edits take effect on the next `Start-Agent`, which syncs changed files into `~/.claude/agent-loop` (X3). Interactive sessions keep the installed `context-guard.ps1` until then, so a guard change is not live in them until a `Start-Agent` or `Start-Agent -UpdateOnly` runs.
+- A stand-in pass is not a live pass. The Current State Summary keeps the two apart, and an owner live-check item (like X4 or X6) tracks each release's live verification.
 
 ---
 
