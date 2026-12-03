@@ -2,6 +2,42 @@
 
 > Active operational context only. Newest entry first.
 
+## 2026-12-01 — C2: last test result in the session brief, -StopOnTestFailures blocks until-done (C3 next)
+
+- **Did:** Start-AgentLoop.ps1: New-SessionBrief takes the previous session.tests and streak and writes a Tests after the previous session section (result, log, first 10 failure lines, fix-first line) before the roadmap part; testFailStreak counter logged on the session line; -StopOnTestFailures <n> (else stopOnTestFailures in .claude/agent-loop.json, 0 = off) makes an until-done item end blocked with decision tests failed after n sessions in a row; loop-start logs stopOnTestFailures; Tests row shows the streak. Start-Agent.ps1 passes -StopOnTestFailures through. tests/Test-AgentLoop.ps1: tests-brief, tests-stop, tests-stop-reset, tests-nostop, tests-stop-config. ROADMAP.md C2 stamped done; CLAUDE.md documented
+- **Verified:** pwsh -NoProfile -File tests/Test-AgentLoop.ps1: 75 scenarios, 0 failed, exit 0; parse check 0 errors in *.ps1 and tests/*.ps1; Invoke-RoadmapValidation.ps1 -FailOnError: 0 errors, the 2 known R011 warnings. Not verified: Start-Agent -StopOnTestFailures pass-through (no live Start-Agent run), a live loop run with a real test command; report unchanged (testFailStreak not shown in AgentLoopReport.html)
+- **Progress:** Roadmap progress appended: 16/25 items done, phases 0/0, 9 open-items left -> docs/ROADMAP-PROGRESS.md
+- **Safe to proceed:** yes; tests green, but C1, C2 and the 0.2/0.3 roadmap edits are all uncommitted in the same files
+- **Next:** C3: add -RepairModel (default sonnet) to Invoke-HandoffRepair in Start-AgentLoop.ps1, log it on the repair line, extend the repair-* scenarios in tests/Test-AgentLoop.ps1
+- **Owner:** Review and commit C1 and C2 (same files: Start-AgentLoop.ps1, tests/Test-AgentLoop.ps1) plus the release 0.2/0.3 roadmap edits; X4 live Start-Agent check when convenient (non-blocking)
+
+## 2026-12-01 — C1: run -TestCommand between sessions and log session.tests (C2 next)
+
+- **Did:** Start-AgentLoop.ps1: -TestCommand/-TestTimeoutSec (fallback testCommand/testTimeoutSec in .claude/agent-loop.json), Invoke-TestCommand (pwsh -Command, async stdout/stderr, process-tree kill on timeout, runs/<stamp>-s<n>-tests.log, first 40 failure lines), session.tests, loop-start fields, Tests row and tests column; Start-Agent.ps1: passes both through, -HandoffFile now merges agent-loop.json instead of overwriting it; AgentLoopReport.html: Tests column, Tests/Test log detail rows, Test failure lines block; tests/Test-AgentLoop.ps1: tests-pass, tests-fail, tests-timeout, tests-config, plus a null check in startup-defaults; ROADMAP.md C1 stamped done, state lines updated; CLAUDE.md documented
+- **Verified:** pwsh -NoProfile -File tests/Test-AgentLoop.ps1: 70 scenarios, 0 failed, exit 0; parse check 0 errors in *.ps1 and tests/*.ps1; Invoke-RoadmapValidation.ps1 -FailOnError: score 100, 0 errors; report smoke test on 127.0.0.1 (tests-fail report): Tests column, detail rows, file:/// log link and failure-lines block render, no console errors. Not verified: Start-Agent -TestCommand pass-through and the agent-loop.json merge (no live Start-Agent run), a live loop run with a real test command
+- **Progress:** Roadmap progress appended: 15/25 items done, phases 0/0, 10 open-items left -> docs/ROADMAP-PROGRESS.md
+- **Safe to proceed:** yes; tests green, but C1 and the 2026-11-30 roadmap edits are uncommitted
+- **Next:** C2: New-SessionBrief in Start-AgentLoop.ps1 adds the last session.tests result; add -StopOnTestFailures <n> to the until-done blocked logic; scenarios in tests/Test-AgentLoop.ps1 (failure text in the next recorded brief)
+- **Owner:** Review and commit C1 and the release 0.2/0.3 roadmap edits; X4 live Start-Agent check when convenient (non-blocking)
+
+## 2026-11-30 — Close release 0.2, activate 0.3 (C1 next)
+
+- **Did:** ROADMAP.md: release 0.2 (B1-B5) moved to Section 6 as archived, completed 2026-11-30, with a dated validation record; release index 0.2 done, 0.3 active (C1 next, then C2); 0.3 gains a concrete validation plan, Risks and blockers, Dependencies and Known issues; new X4 [non-blocker] for the owner live check of 0.2 (real --resume repair, boundary-limit tuning); Current State Summary updated. No code changes.
+- **Verified:** pwsh -NoProfile -File tests/Test-AgentLoop.ps1: 66 scenarios, 0 failed, exit 0; parse check 0 errors in every *.ps1 and tests/*.ps1; report smoke test on 127.0.0.1 (legacy-flag and repair-lint reports): Rotation column, Rotation reason, Handoff lint and Handoff repair render, no console messages; Invoke-RoadmapValidation.ps1 -FailOnError: score 100, L4, 0 errors, 2 R011 header-pointer warnings left by design (header rule 1). Not verified: a live Start-Agent run (X4, owner).
+- **Progress:** Roadmap progress appended: 14/25 items done, phases 0/0, 11 open-items left -> docs/ROADMAP-PROGRESS.md
+- **Safe to proceed:** yes; 0.3 is the active release and tests are green; the roadmap edits are uncommitted
+- **Next:** C1: add -TestCommand and -TestTimeoutSec (also testCommand in .claude/agent-loop.json) to Start-AgentLoop.ps1, log session.tests, show it in AgentLoopReport.html, add stand-in scenarios to tests/Test-AgentLoop.ps1
+- **Owner:** Commit the roadmap and handoff changes; X4 live Start-Agent check when convenient (non-blocking)
+
+## 2026-11-13 — Resume check: B4/B5/X2 committed, release 0.2 still active (C1 next)
+
+- **Did:** No code changes. Found B4, B5 and X2 committed together in 7186609 (working tree clean); ROADMAP.md stamps B4/B5/X2 done but release 0.2 is still Status: active and release 0.3 planned, so C1 stays held.
+- **Verified:** pwsh -NoProfile -File tests/Test-AgentLoop.ps1 on HEAD 7186609: 66 scenarios, 0 failed, exit 0. Not verified: report smoke test on 127.0.0.1, live Start-Agent run (owner).
+- **Progress:** Roadmap progress appended: 14/24 items done, phases 0/0, 10 open-items left -> docs/ROADMAP-PROGRESS.md
+- **Safe to proceed:** no; C1 belongs to release 0.3, which stays planned until Ben finishes the 0.2 smoke test and marks 0.2 done
+- **Next:** C1: add -TestCommand/-TestTimeoutSec to Start-AgentLoop.ps1 and session.tests to the report, once ROADMAP.md shows release 0.3 active
+- **Owner:** Run Start-Agent -UpdateOnly; smoke-test agent-loop-report.html on 127.0.0.1 (rotation reason and lint per session, no console errors) and one live Start-Agent run; then mark release 0.2 done and 0.3 active in ROADMAP.md
+
 ## 2026-11-13 — Resume check: C1 held, release 0.2 owner gate open (C1 next)
 
 - **Did:** No code changes. Confirmed HEAD 2f564f6 with B4, B5 and X2 still uncommitted; ROADMAP.md release 0.2 still Status: active with all items checked and only the manual report smoke test left; C1 (release 0.3, planned) not started, because it would stack a fourth uncommitted item into Start-AgentLoop.ps1 and tests/Test-AgentLoop.ps1 and jump the release sequence.

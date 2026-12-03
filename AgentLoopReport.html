@@ -69,6 +69,8 @@
   dl.meta dd { margin: 0; word-break: break-all; }
   .denials ul { margin: 0; padding-left: 18px; }
   .denials li { color: var(--bad); word-break: break-word; }
+  .tests pre { margin: 0; color: var(--bad); white-space: pre-wrap; word-break: break-word; border-left: 3px solid var(--bad); padding: 2px 0 2px 12px;
+    font: 12px/1.5 ui-monospace, "Cascadia Code", Consolas, monospace; }
   code { font-family: ui-monospace, "Cascadia Code", Consolas, monospace; font-size: 12px; }
   .msg { border-left: 3px solid var(--border); padding: 2px 0 2px 12px; margin: 8px 0; }
   .msg time { font-size: 12px; color: var(--muted); }
@@ -142,7 +144,7 @@
       <table id="sessions">
         <thead>
           <tr>
-            <th class="num">#</th><th>Started</th><th class="num">Duration</th><th>Outcome</th><th>Rotation</th><th>Result</th>
+            <th class="num">#</th><th>Started</th><th class="num">Duration</th><th>Outcome</th><th>Rotation</th><th>Result</th><th>Tests</th>
             <th class="num">Turns</th><th class="num">Cost</th><th class="num">Denials</th><th></th>
           </tr>
         </thead>
@@ -169,7 +171,7 @@
     for (const k of kids.flat(Infinity)) if (k != null && k !== '') n.append(k instanceof Node ? k : String(k));
     return n;
   };
-  const COLS = 10;
+  const COLS = 11;
   const OUTCOME_TONE = { rotated: 'info', finished: 'ok', done: 'ok', failed: 'bad', incomplete: 'warn',
     blocked: 'warn', stalled: 'warn', 'rate-limited': 'warn' };
   // B4: rotation reasons; 'context' is what logs from before B4 carry for the soft limit
@@ -426,6 +428,7 @@
           el('td', {}, badge(rec.outcome ?? 'incomplete', OUTCOME_TONE[rec.outcome ?? 'incomplete'] ?? 'warn')),
           el('td', {}, rec.rotateReason ? badge(rotateLabel(rec.rotateReason), rec.rotateReason === 'hard-limit' ? 'warn' : 'info') : '—'),
           el('td', {}, rec.success === true ? badge('success', 'ok') : rec.success === false ? badge('fail', 'bad') : '—'),
+          el('td', {}, testsBadge(rec.tests)),
           el('td', { class: 'num' }, rec.turns ?? '—'),
           el('td', { class: 'num' }, fmtCost(rec.costUsd)),
           el('td', { class: 'num' }, rec.denials ? rec.denials.length : '—'),
@@ -464,6 +467,21 @@
     return `${r.trigger ?? '?'}: ${what}${r.success ? '' : ' (call failed)'}${facts.length ? ` (${facts.join(', ')})` : ''}`;
   }
 
+  // C1: rec.tests = { command, exitCode, pass, timedOut, durationSec, timeoutSec, failureLines[], log, error }; null without -TestCommand.
+  function testsBadge(t) {
+    if (!t || typeof t !== 'object') return '—';
+    if (t.pass) return badge('pass', 'ok');
+    return t.timedOut ? badge('timeout', 'warn') : badge(t.error ? 'not run' : 'fail', 'bad');
+  }
+
+  function testsText(t) {
+    if (!t || typeof t !== 'object') return null;
+    const dur = typeof t.durationSec === 'number' ? `${t.durationSec}s` : '?';
+    const what = t.error ? `did not run: ${t.error}` : t.timedOut ? `timed out after ${t.timeoutSec ?? '?'}s (killed)`
+      : t.pass ? `pass, exit 0 in ${dur}` : `fail, exit ${t.exitCode ?? '?'} in ${dur}`;
+    return `${what} · ${t.command ?? ''}`;
+  }
+
   function detailBody(s) {
     const rec = s.record ?? {};
     const meta = [
@@ -477,12 +495,15 @@
       ['Commit', rec.headBefore && rec.headAfter ? (rec.headBefore === rec.headAfter ? `${rec.headAfter} (unchanged)` : `${rec.headBefore} → ${rec.headAfter}`) : null],
       ['Handoff entry', rec.handoffEntry], ['Handoff next', rec.handoffNext], ['Handoff owner', rec.handoffOwner], ['Safe to proceed', rec.handoffSafe],
       ['Handoff lint', lintText(rec.handoffLint)], ['Handoff repair', repairText(rec.repair)],
-      ['Repair stream log', rec.repair?.rawLog]
+      ['Repair stream log', rec.repair?.rawLog],
+      ['Tests', testsText(rec.tests)], ['Test log', rec.tests?.log ? el('a', { href: fileHref(rec.tests.log), target: '_blank', rel: 'noopener' }, rec.tests.log) : null]
     ].filter(([, v]) => v != null && v !== '');
+    const failLines = rec.tests && !rec.tests.pass ? [].concat(rec.tests.failureLines ?? []) : [];
     return [
       meta.length ? el('dl', { class: 'meta' }, meta.map(([k, v]) => [el('dt', {}, k), el('dd', {}, v instanceof Node ? v : String(v))])) : null,
       rec.denials?.length ? el('div', { class: 'denials' }, el('h4', {}, 'Permission denials'),
         el('ul', {}, rec.denials.map(d => el('li', {}, el('code', {}, d.tool ?? '?'), ' ', d.input ?? '')))) : null,
+      failLines.length ? el('div', { class: 'tests' }, el('h4', {}, `Test failure lines (${failLines.length})`), el('pre', {}, failLines.join('\n'))) : null,
       s.handoffs.length ? [el('h4', {}, `Handoff entries (${s.handoffs.length})`), s.handoffs.map(handoffBody)] : null,
       el('h4', {}, `Responses (${s.messages.length})`),
       s.messages.length

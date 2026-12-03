@@ -4,20 +4,20 @@
 
 ## Current position
 
-As of 2026-11-13T07:48:09-05:00, commit `2f564f6` +dirty, from `ROADMAP.md`.
+As of 2026-12-01T20:11:47-05:00, commit `7186609` +dirty, from `ROADMAP.md`.
 
 | Measure | Value |
 | --- | --- |
-| Items completed | 14 of 24 (58.3%) |
-| Items open | 10 |
-| Releases complete | 1 of 3 |
+| Items completed | 16 of 25 (64%) |
+| Items open | 9 |
+| Releases complete | 0 of 2 |
 | Phases complete | 0 of 0 |
-| Weighted work left | 10 open items (no work-unit estimates) |
+| Weighted work left | 9 open items (no work-unit estimates) |
 | Next item | Implement retry backoff in Poll-Provider.ps1 |
 
 ## Since the previous snapshot
 
-Compared with 11/13/2026 07:37:46 (commit `2f564f6` +dirty):
+Compared with 12/01/2026 08:02:36 (commit `7186609` +dirty):
 
 - Items completed: +1
 - Items open: -1
@@ -28,7 +28,11 @@ Compared with 11/13/2026 07:37:46 (commit `2f564f6` +dirty):
 
 | Recorded | Commit | Basis | Done | Open | Phases | Weight left | Done change |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 2026-11-13T07:48:09-05:00 | `2f564f6` +dirty | checklist | 14 | 10 | 0/0 | 10 (open-items) | +1 |
+| 2026-12-01T20:11:47-05:00 | `7186609` +dirty | checklist | 16 | 9 | 0/0 | 9 (open-items) | +1 |
+| 12/01/2026 08:02:36 | `7186609` +dirty | checklist | 15 | 10 | 0/0 | 10 (open-items) | +1 |
+| 11/30/2026 03:07:24 | `7186609` +dirty | checklist | 14 | 11 | 0/0 | 11 (open-items) | 0 |
+| 11/13/2026 07:52:43 | `7186609` | checklist | 14 | 10 | 0/0 | 10 (open-items) | 0 |
+| 11/13/2026 07:48:09 | `2f564f6` +dirty | checklist | 14 | 10 | 0/0 | 10 (open-items) | +1 |
 | 11/13/2026 07:37:46 | `2f564f6` +dirty | checklist | 13 | 11 | 0/0 | 11 (open-items) | +1 |
 | 11/13/2026 07:06:39 | `2f564f6` +dirty | checklist | 12 | 12 | 0/0 | 12 (open-items) | +1 |
 | 11/11/2026 08:05:43 | `afc48fd` +dirty | checklist | 11 | 13 | 0/0 | 13 (open-items) | +1 |

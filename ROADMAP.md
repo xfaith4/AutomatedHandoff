@@ -95,7 +95,7 @@ AutomatedHandoff is the context-rotation loop (`Start-Agent`, `Start-AgentLoop.p
 
 ## 3. Current State Summary
 
-The loop, the guard, until-done mode, the run log, the HTML report and the model-written summary all exist, and 24 stand-in scenarios pass in `tests/Test-AgentLoop.ps1`. Release 0.1 is done (2026-11-11): no MCP servers by default (0 in live runs), a split first-call cache metric, a loop-built session brief passed with `--append-system-prompt-file`, and a Stop guard that only blocks inside loop runs. Remaining gaps: the Stop guard only checks that a handoff was written, not whether it is any good; rotation happens only at a token limit, not when an item finishes; the loop never checks whether a "Verified:" line is still true; and a session with several `result` events is logged from the last one only (X2).
+The loop, the guard, until-done mode, the run log, the HTML report and the model-written summary all exist, and 75 stand-in scenarios pass in `tests/Test-AgentLoop.ps1`. Release 0.1 is done (2026-11-11): no MCP servers by default (0 in live runs), a split first-call cache metric, a loop-built session brief passed with `--append-system-prompt-file`, and a Stop guard that only blocks inside loop runs. Release 0.2 is done (2026-11-30): a regex lint of the handoff's top entry that the Stop guard enforces once, rotation at the item boundary, a JSON rotation reason in `rotate.flag`, and a one-shot handoff repair via `--resume`; X2 (multi-result sessions) is fixed. Remaining gap: the loop never checks whether a "Verified:" line is still true. Release 0.3 closes it by running the repo's tests between sessions: C1 (2026-12-01) runs `-TestCommand` after each session and logs `session.tests`; C2 (2026-12-01) puts the result in the next brief and, with `-StopOnTestFailures <n>`, stops an until-done run as `blocked` after n failing runs in a row. C3 (a cheaper `-RepairModel`) is next.
 
 ---
 
@@ -104,8 +104,8 @@ The loop, the guard, until-done mode, the run log, the HTML report and the model
 | Release | Status  | Purpose                                                            | Dispatch readiness                |
 | ------- | ------- | ------------------------------------------------------------------ | --------------------------------- |
 | 0.1     | done    | Baseline, cache visibility, loop-built brief, loop-only Stop guard | done 2026-11-11 (Section 6)       |
-| 0.2     | active  | Handoff quality checks and rotation when an item finishes          | in progress (B1-B2 done, B3 next) |
-| 0.3     | planned | Tests run between sessions; cheaper model for repair sessions      | planned                           |
+| 0.2     | done    | Handoff quality checks and rotation when an item finishes          | done 2026-11-30 (Section 6)       |
+| 0.3     | active  | Tests run between sessions; cheaper model for repair sessions      | ready (C3 next)                   |
 | 0.4     | planned | Handoff snapshot (review.md) and a commit per item                 | planned (D1, D2 approved)         |
 
 _Exactly one row above should show `active`. If a second release needs to become active, close out or explicitly re-status the first one in the same edit._
@@ -114,60 +114,9 @@ _Exactly one row above should show `active`. If a second release needs to become
 
 ## 5. Release Roadmap
 
-## Release 0.2 — Handoffs worth trusting and clean rotation
-
-> Status: active
-
-**Goal:** Sessions end on item boundaries, and a handoff that fails a deterministic quality check is fixed before the next session starts, with the result logged.
-
-#### Product outcomes
-
-- Fewer sessions start mid-item, and none starts from a handoff missing a concrete Next.
-
-#### Engineering milestones
-
-- [x] [[B1]] New `Test-HandoffEntry` in `Resolve-HandoffFile.ps1` (shared by the loop and the guard): the top entry needs a Next naming a file, command or item ID, a Verified line containing at least one command, and a Safe-to-proceed starting with yes or no; returns a list of problems. *(completed: 2026-11-11)*
-      `check: pwsh -NoProfile -File tests/Test-AgentLoop.ps1`
-- [x] [[B2]] The `Stop` branch of `context-guard.ps1` blocks once with the `Test-HandoffEntry` problems as the reason; the loop logs them as `session.handoffLint`. (depends: B1, A3) *(completed: 2026-11-11)*
-      `check: pwsh -NoProfile -File tests/Test-AgentLoop.ps1`
-- [x] [[B3]] Rotate at the item boundary: on `PostToolUse`, if the handoff was rewritten this session and context is above `AGENT_LOOP_BOUNDARY_TOKENS` (new `-BoundaryLimit`, default 100000), write `rotate.flag` with reason `boundary` and tell the agent to stop. *(completed: 2026-11-11)*
-      `check: pwsh -NoProfile -File tests/Test-AgentLoop.ps1`
-- [x] [[B4]] `rotate.flag` holds a JSON reason (`soft-limit`, `hard-limit`, `boundary`); the `session` line logs `rotateReason` and the report shows it in the session table. (depends: B3) *(completed: 2026-11-13)*
-      `check: pwsh -NoProfile -File tests/Test-AgentLoop.ps1`
-- [x] [[B5]] Handoff repair on a warm cache: when a session ends with no valid handoff, run `claude -p --resume <sessionId>` with a fixed "write the handoff entry" prompt, `--max-turns 5`, logged as a `repair` line; at most one repair per session. (depends: B1) *(completed: 2026-11-13)*
-      `check: pwsh -NoProfile -File tests/Test-AgentLoop.ps1`
-
-#### Acceptance criteria
-
-- Stand-in scenarios cover lint pass, lint fail plus block, boundary rotation, the hard-limit reason and a successful and failed repair, and all pass.
-- The report shows the rotation reason and lint result for every session.
-
-#### Out of scope
-
-- Model-graded handoff quality; the checks are regexes only.
-
-#### Validation plan
-
-- Run `pwsh -NoProfile -File tests/Test-AgentLoop.ps1` and confirm exit code 0, with the new lint, boundary and repair scenarios listed as passed.
-- Run the parse check from `CLAUDE.md` and confirm 0 errors in every `*.ps1`.
-- Manual smoke test: serve `.claude/state` on `127.0.0.1` and confirm the report shows the rotation reason and lint result per session, with no console errors.
-
-#### Risks and blockers
-
-- Too low a boundary limit could rotate before useful work; the 100k default is a guess to tune against live numbers.
-
-#### Dependencies
-
-- A3 (done): the `Stop` guard already returns early outside loop runs, so B2's block only fires under `AGENT_LOOP_RUN_ID`.
-- `~/.claude/scripts/Add-RunHandoffEntry.ps1` entry shape (Did, Verified, Safe to proceed, Next, Owner), which `Test-HandoffEntry` checks.
-
-#### Known issues
-
-- X2: a session with more than one `result` event is logged from the last one only, so B5's repair accounting would undercount until X2 is fixed.
-
 ## Release 0.3 — Verified progress between sessions
 
-> Status: planned
+> Status: active
 
 **Goal:** The loop itself checks the repository between sessions and hands the result to the next session, so "Verified:" claims are checked rather than taken on trust.
 
@@ -177,9 +126,9 @@ _Exactly one row above should show `active`. If a second release needs to become
 
 #### Engineering milestones
 
-- [ ] [[C1]] New `-TestCommand` (also read from `testCommand` in `.claude/agent-loop.json`): run after each session with a `-TestTimeoutSec` limit, log `session.tests` (exit code, duration, the first 40 failure lines) and show it in the report.
+- [x] [[C1]] New `-TestCommand` (also read from `testCommand` in `.claude/agent-loop.json`): run after each session with a `-TestTimeoutSec` limit, log `session.tests` (exit code, duration, the first 40 failure lines) and show it in the report. *(completed: 2026-12-01)*
       `check: pwsh -NoProfile -File tests/Test-AgentLoop.ps1`
-- [ ] [[C2]] `New-SessionBrief` adds the last test result, and the until-done stop logic treats `-StopOnTestFailures <n>` failures in a row as `blocked`. (depends: A4, C1)
+- [x] [[C2]] `New-SessionBrief` adds the last test result, and the until-done stop logic treats `-StopOnTestFailures <n>` failures in a row as `blocked`. (depends: A4, C1) *(completed: 2026-12-01)*
       `check: pwsh -NoProfile -File tests/Test-AgentLoop.ps1`
 - [ ] [[C3]] `-RepairModel` (default `sonnet`) for B5 repair sessions, logged on the `repair` line. (depends: B5)
       `check: pwsh -NoProfile -File tests/Test-AgentLoop.ps1`
@@ -194,7 +143,26 @@ _Exactly one row above should show `active`. If a second release needs to become
 
 #### Validation plan
 
-- Run `pwsh -NoProfile -File tests/Test-AgentLoop.ps1` and confirm exit code 0.
+- Run `pwsh -NoProfile -File tests/Test-AgentLoop.ps1` and confirm exit code 0, with the new passing, failing and timed-out `-TestCommand` scenarios and the `-StopOnTestFailures` blocked scenario listed as passed.
+- Run the parse check from `CLAUDE.md` and confirm 0 errors in every `*.ps1`.
+- Manual smoke test: serve a scenario's `.claude/state` on `127.0.0.1` and confirm the report shows `session.tests` (exit code, duration, failure lines) in the session detail, with no console errors.
+
+#### Risks and blockers
+
+- A slow or hanging test command adds wall time to every session; `-TestTimeoutSec` must kill it and log a timeout rather than stall the loop.
+- A flaky test could stop an until-done run as `blocked`; `-StopOnTestFailures` counts consecutive failures, so a single flake does not stop the run.
+- Test output can crowd the brief; only the first 40 failure lines are kept, and the test section must fit inside `-BriefMaxChars`.
+- A test command that writes files changes `git status`, which the brief and the stall check read.
+
+#### Dependencies
+
+- A4 (done): `New-SessionBrief` is where C2 adds the last test result.
+- B5 (done): the repair session that C3 gives its own `-RepairModel`.
+- The until-done `blocked` outcome and `Get-HandoffBrief` decision path in `Start-AgentLoop.ps1`, which C2 extends.
+
+#### Known issues
+
+- X4: release 0.2's live check (a real `--resume` repair, boundary-limit tuning) is still an owner run; it does not block C1-C3.
 
 ## Release 0.4 — Handoff snapshot and a commit per item
 
@@ -232,6 +200,62 @@ _Exactly one row above should show `active`. If a second release needs to become
 ## 6. Recently Completed
 
 The work built before this roadmap (the loop, the guard, until-done, the report, the summary, the startup-overhead changes) is recorded in `current-handoff.md` and the git history.
+
+### Archived: Release 0.2 — Handoffs worth trusting and clean rotation (milestones B1-B5) *(completed: 2026-11-30)*
+
+**Goal:** Sessions end on item boundaries, and a handoff that fails a deterministic quality check is fixed before the next session starts, with the result logged.
+
+**Product outcomes:**
+
+- Fewer sessions start mid-item, and none starts from a handoff missing a concrete Next.
+
+**Engineering milestones:**
+
+- [x] [[B1]] New `Test-HandoffEntry` in `Resolve-HandoffFile.ps1` (shared by the loop and the guard): the top entry needs a Next naming a file, command or item ID, a Verified line containing at least one command, and a Safe-to-proceed starting with yes or no; returns a list of problems. *(completed: 2026-11-11)*
+      `check: pwsh -NoProfile -File tests/Test-AgentLoop.ps1`
+- [x] [[B2]] The `Stop` branch of `context-guard.ps1` blocks once with the `Test-HandoffEntry` problems as the reason; the loop logs them as `session.handoffLint`. (depends: B1, A3) *(completed: 2026-11-11)*
+      `check: pwsh -NoProfile -File tests/Test-AgentLoop.ps1`
+- [x] [[B3]] Rotate at the item boundary: on `PostToolUse`, if the handoff was rewritten this session and context is above `AGENT_LOOP_BOUNDARY_TOKENS` (new `-BoundaryLimit`, default 100000), write `rotate.flag` with reason `boundary` and tell the agent to stop. *(completed: 2026-11-11)*
+      `check: pwsh -NoProfile -File tests/Test-AgentLoop.ps1`
+- [x] [[B4]] `rotate.flag` holds a JSON reason (`soft-limit`, `hard-limit`, `boundary`); the `session` line logs `rotateReason` and the report shows it in the session table. (depends: B3) *(completed: 2026-11-13)*
+      `check: pwsh -NoProfile -File tests/Test-AgentLoop.ps1`
+- [x] [[B5]] Handoff repair on a warm cache: when a session ends with no valid handoff, run `claude -p --resume <sessionId>` with a fixed "write the handoff entry" prompt, `--max-turns 5`, logged as a `repair` line; at most one repair per session. (depends: B1) *(completed: 2026-11-13)*
+      `check: pwsh -NoProfile -File tests/Test-AgentLoop.ps1`
+
+**Acceptance criteria:**
+
+- Stand-in scenarios cover lint pass, lint fail plus block, boundary rotation, the hard-limit reason and a successful and failed repair, and all pass.
+- The report shows the rotation reason and lint result for every session.
+
+**Out of scope:**
+
+- Model-graded handoff quality; the checks are regexes only.
+
+**Validation plan:**
+
+- Run `pwsh -NoProfile -File tests/Test-AgentLoop.ps1` and confirm exit code 0, with the new lint, boundary and repair scenarios listed as passed.
+- Run the parse check from `CLAUDE.md` and confirm 0 errors in every `*.ps1`.
+- Manual smoke test: serve `.claude/state` on `127.0.0.1` and confirm the report shows the rotation reason and lint result per session, with no console errors.
+
+**Risks and blockers:**
+
+- Too low a boundary limit could rotate before useful work; the 100k default is a guess to tune against live numbers.
+
+**Dependencies:**
+
+- A3 (done): the `Stop` guard already returns early outside loop runs, so B2's block only fires under `AGENT_LOOP_RUN_ID`.
+- `~/.claude/scripts/Add-RunHandoffEntry.ps1` entry shape (Did, Verified, Safe to proceed, Next, Owner), which `Test-HandoffEntry` checks.
+
+**Known issues:**
+
+- X2: a session with more than one `result` event is logged from the last one only, so B5's repair accounting would undercount until X2 is fixed. (Resolved 2026-11-13: X2 done.)
+
+Validation run, 2026-11-30, all acceptance criteria met:
+
+- `pwsh -NoProfile -File tests/Test-AgentLoop.ps1`: 66 scenarios, 0 failed, exit 0 (lint, boundary, hard-limit, legacy-flag, repair and multi-result scenarios included).
+- Parse check from `CLAUDE.md`: 0 errors in every `*.ps1` and `tests/*.ps1`.
+- Report smoke test on `127.0.0.1` against the `legacy-flag` and `repair-lint` scenario reports: the session table shows the Rotation column (`boundary`, `soft limit`), the session detail shows Rotation reason, Tokens at rotation, Handoff lint and Handoff repair, and the console shows no messages.
+- Not verified live: a real `--resume` repair (session id kept, warm cache) and the 100k boundary default against live numbers; tracked as X4.
 
 ### Archived: zero-cost startup and a visible baseline (milestones A1-A7) *(completed: 2026-11-11)*
 
@@ -283,6 +307,8 @@ Live result: A1 with the brief reached its first edit at call 20 with 84,905 con
       `check: pwsh -NoProfile -File tests/Test-AgentLoop.ps1`
 - [x] [[X3]] `Start-Agent` auto-updates: the profile holds only an alias to the installed `Start-Agent.ps1`, which syncs changed runtime files from the source folder in `install.json` (`Install-AgentLoop.ps1 -FilesOnly`, refused on parse errors) and re-runs itself when replaced; `-NoUpdate`, `-UpdateOnly`. *(completed: 2026-11-11)*
       `check: pwsh -NoProfile -File tests/Test-AgentLoop.ps1`
+- [ ] [[X4]] Live check of release 0.2 (owner run): after `Start-Agent -UpdateOnly`, one `Start-Agent` run on MyFinancialLedger whose `session` lines carry `rotateReason` and `handoffLint`; if a `repair` line appears, confirm its `repairSessionId` matches the session and its first-call cache read is high; record the context at boundary rotations to tune the 100k `-BoundaryLimit` default. [non-blocker]
+      `check: Start-Agent F:\Development\20_Staging\Financial\MyFinancialLedger -Max 1`
 
 ---
 

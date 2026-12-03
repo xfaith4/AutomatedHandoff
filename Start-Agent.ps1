@@ -34,6 +34,9 @@ param(
     [switch]$NoBrief,            # skip the pre-session brief (for a no-brief comparison run)
     [int]$BriefMaxChars = 4000,  # cap on the pre-session brief
     [switch]$NoRepair,           # B5: no claude -p --resume call when a session leaves no valid handoff
+    [string]$TestCommand,        # C1: run after each session (pwsh -Command), logged as session.tests; else testCommand in .claude\agent-loop.json
+    [int]$TestTimeoutSec,        # C1: kill the test command after this long (default 600, or testTimeoutSec in .claude\agent-loop.json)
+    [int]$StopOnTestFailures,    # C2: -UntilDone stops as blocked after this many failing test runs in a row (0 = off, or stopOnTestFailures in .claude\agent-loop.json)
     [switch]$NoUpdate,           # skip the sync from the source folder
     [switch]$UpdateOnly          # sync from the source folder, then stop
 )
@@ -74,8 +77,15 @@ if ($LASTEXITCODE -eq 0 -and $root) { $path = (Resolve-Path $root).Path }
 if ($HandoffFile) {
     $cfgDir = Join-Path $path '.claude'
     New-Item -ItemType Directory -Force -Path $cfgDir | Out-Null
-    @{ handoffFile = ($HandoffFile -replace '\\', '/') } | ConvertTo-Json |
-        Set-Content (Join-Path $cfgDir 'agent-loop.json')
+    # Merge, so other keys in the file (testCommand, testTimeoutSec, stopOnTestFailures) survive
+    $cfgFile = Join-Path $cfgDir 'agent-loop.json'
+    $cfg = [ordered]@{}
+    if (Test-Path $cfgFile) {
+        try { (Get-Content $cfgFile -Raw | ConvertFrom-Json -AsHashtable -ErrorAction Stop).GetEnumerator() | ForEach-Object { $cfg[$_.Key] = $_.Value } }
+        catch { Write-Warning "$cfgFile unreadable, rewriting it with handoffFile only: $($_.Exception.Message)" }
+    }
+    $cfg.handoffFile = ($HandoffFile -replace '\\', '/')
+    $cfg | ConvertTo-Json -Depth 5 | Set-Content $cfgFile
     Write-Host "Saved handoff location for this repo: $HandoffFile"
 }
 . (Join-Path $PSScriptRoot 'Resolve-HandoffFile.ps1')
@@ -98,5 +108,9 @@ $loopArgs = @{
     SoftLimit = $SoftLimit; HardLimit = $HardLimit; BoundaryLimit = $BoundaryLimit; KeepMcp = $KeepMcp; KeepHygieneInjection = $KeepHygieneInjection
     NoBrief = $NoBrief; BriefMaxChars = $BriefMaxChars; NoRepair = $NoRepair
 }
+# C1: passed only when given, so testCommand / testTimeoutSec in .claude/agent-loop.json still apply otherwise
+if ($TestCommand) { $loopArgs.TestCommand = $TestCommand }
+if ($PSBoundParameters.ContainsKey('TestTimeoutSec')) { $loopArgs.TestTimeoutSec = $TestTimeoutSec }
+if ($PSBoundParameters.ContainsKey('StopOnTestFailures')) { $loopArgs.StopOnTestFailures = $StopOnTestFailures }
 if ($McpConfig) { $loopArgs.McpConfig = (Resolve-Path $McpConfig -ErrorAction Stop).Path }
 & (Join-Path $PSScriptRoot 'Start-AgentLoop.ps1') @loopArgs

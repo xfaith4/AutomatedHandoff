@@ -178,6 +178,8 @@ $scenarios = [ordered]@{
                 if ($b.text -and $b.text -notmatch '(?s)# Loop brief \(session 1\).*## Git.*## Handoff top entry') { 'brief missing its sections' }
                 $c1 = Get-Content (Join-Path $dir '.claude/state/fake-call-1.json') -Raw | ConvertFrom-Json
                 if ($c1.env.AGENT_LOOP_BOUNDARY_TOKENS -ne '100000') { "default AGENT_LOOP_BOUNDARY_TOKENS '$($c1.env.AGENT_LOOP_BOUNDARY_TOKENS)', expected 100000" }
+                if ($null -ne ($lines | Where-Object type -eq 'session' | Select-Object -First 1).tests) { 'session.tests set without a test command' }
+                if ($null -ne ($lines | Where-Object type -eq 'loop-start' | Select-Object -First 1).testCommand) { 'loop-start.testCommand set without a test command' }
                 foreach ($k in 'AGENT_LOOP_SOFT_TOKENS', 'AGENT_LOOP_BOUNDARY_TOKENS', 'CLAUDE_HYGIENE_MAP', 'CLAUDE_HYGIENE_HANDOFF_MAX_AGE_DAYS', 'AGENT_LOOP_RUN_ID', 'TK_DISABLE') {
                     if ([Environment]::GetEnvironmentVariable($k)) { "$k leaked into the caller's shell" }
                 }
@@ -364,6 +366,152 @@ $scenarios = [ordered]@{
                 if (Test-Path (Join-Path $dir '.claude/state/fake-repair-1.json')) { 'claude --resume called with -NoRepair' }
                 if (($lines | Where-Object type -eq 'loop-start').repair -ne $false) { 'loop-start.repair is not false' }
                 if ($null -ne ($lines | Where-Object type -eq 'session').repair) { 'session.repair set with -NoRepair' }
+            )
+        }
+    }
+    # C1: -TestCommand runs after every session; session.tests carries exit code, duration, failure lines and the log path
+    'tests-pass'        = @{ args = @{ TestCommand = "Write-Output 'all 3 tests passed'; exit 0" }
+        steps = @(@{ label = 'A1'; rotate = $true }, @{ label = 'DONE'; next = 'DONE: all items closed' }); stop = 'done'; sessions = 2
+        check = {
+            param($lines, $dir)
+            $s = @($lines | Where-Object type -eq 'session')
+            $start = $lines | Where-Object type -eq 'loop-start' | Select-Object -First 1
+            @(
+                if ($start.testCommand -ne "Write-Output 'all 3 tests passed'; exit 0" -or $start.testTimeoutSec -ne 600) { "loop-start test fields '$($start.testCommand)' / $($start.testTimeoutSec)" }
+                foreach ($i in 0, 1) {
+                    $t = $s[$i].tests
+                    if (-not $t) { "s$($i + 1) has no tests field"; continue }
+                    if ($t.pass -ne $true -or $t.exitCode -ne 0 -or $t.timedOut) { "s$($i + 1) tests pass $($t.pass), exit $($t.exitCode), timedOut $($t.timedOut)" }
+                    if (@($t.failureLines).Count) { "s$($i + 1) passing run logged failure lines: $($t.failureLines -join ' | ')" }
+                    if ($null -eq $t.durationSec) { "s$($i + 1) tests.durationSec missing" }
+                    if ($t.log -notmatch "-s$($i + 1)-tests\.log$" -or -not (Test-Path -LiteralPath $t.log)) { "s$($i + 1) tests.log '$($t.log)' missing" }
+                    elseif ((Get-Content -LiteralPath $t.log -Raw) -notmatch 'all 3 tests passed') { "s$($i + 1) test log lacks the command output" }
+                }
+            )
+        }
+    }
+    'tests-fail'        = @{ args = @{ TestCommand = "Write-Output 'running 2 tests'; Write-Output 'FAILED: test_x expected 1 got 2'; [Console]::Error.WriteLine('Error: assertion in test_x'); exit 3" }
+        steps = @(@{ label = 'A1' }); stop = 'finished'; sessions = 1
+        check = {
+            param($lines, $dir)
+            $t = ($lines | Where-Object type -eq 'session' | Select-Object -First 1).tests
+            $fl = @($t.failureLines)
+            @(
+                if (-not $t) { 'no tests field' }
+                elseif ($t.pass -ne $false -or $t.exitCode -ne 3 -or $t.timedOut) { "tests pass $($t.pass), exit $($t.exitCode), timedOut $($t.timedOut)" }
+                if ($fl.Count -ne 2 -or $fl[0] -ne 'FAILED: test_x expected 1 got 2' -or $fl[1] -ne 'Error: assertion in test_x') { "failureLines: $($fl -join ' | ')" }
+                if ($t.log -and (Get-Content -LiteralPath $t.log -Raw) -notmatch '(?s)running 2 tests.*--- stderr ---.*assertion in test_x') { 'test log lacks stdout or stderr' }
+            )
+        }
+    }
+    'tests-timeout'     = @{ args = @{ TestCommand = "Write-Output 'starting'; Start-Sleep -Seconds 60"; TestTimeoutSec = 2 }
+        steps = @(@{ label = 'A1' }); stop = 'finished'; sessions = 1
+        check = {
+            param($lines, $dir)
+            $t = ($lines | Where-Object type -eq 'session' | Select-Object -First 1).tests
+            @(
+                if (-not $t) { 'no tests field' }
+                elseif ($t.timedOut -ne $true -or $t.pass -ne $false -or $null -ne $t.exitCode) { "tests timedOut $($t.timedOut), pass $($t.pass), exit $($t.exitCode)" }
+                if ($t.durationSec -gt 20) { "timed-out run took $($t.durationSec)s; the kill did not stop it" }
+                if ($t.timeoutSec -ne 2) { "tests.timeoutSec $($t.timeoutSec)" }
+                if ($t.failureLines -isnot [array] -or $t.failureLines[0] -ne 'starting') { "failureLines not a one-element array: $($t.failureLines | ConvertTo-Json -Compress)" }
+                if ($t.log -and (Get-Content -LiteralPath $t.log -Raw) -notmatch '(?s)starting.*killed after 2 s') { 'test log lacks the output or the kill note' }
+            )
+        }
+    }
+    # testCommand / testTimeoutSec from .claude/agent-loop.json; no failure-looking line, so the last lines are kept
+    'tests-config'      = @{ args = @{}
+        setup = { param($dir)
+            New-Item -ItemType Directory -Force (Join-Path $dir '.claude') | Out-Null
+            Set-Content (Join-Path $dir '.claude/agent-loop.json') '{ "testCommand": "Write-Output ''line one''; Write-Output ''line two''; exit 2", "testTimeoutSec": 30 }' }
+        steps = @(@{ label = 'A1' }); stop = 'finished'; sessions = 1
+        check = {
+            param($lines, $dir)
+            $t = ($lines | Where-Object type -eq 'session' | Select-Object -First 1).tests
+            $start = $lines | Where-Object type -eq 'loop-start' | Select-Object -First 1
+            @(
+                if ($start.testCommand -notmatch 'line one' -or $start.testTimeoutSec -ne 30) { "loop-start test fields '$($start.testCommand)' / $($start.testTimeoutSec)" }
+                if (-not $t) { 'no tests field (testCommand not read from agent-loop.json)' }
+                elseif ($t.exitCode -ne 2 -or $t.timeoutSec -ne 30) { "tests exit $($t.exitCode), timeoutSec $($t.timeoutSec)" }
+                if ((@($t.failureLines) -join '|') -ne 'line one|line two') { "fallback failureLines: $(@($t.failureLines) -join ' | ')" }
+            )
+        }
+    }
+    # C2: the previous session's test result goes into the next brief; failure lines only after a failing run
+    'tests-brief'       = @{ args = @{ TestCommand = 'if ($env:AGENT_LOOP_SESSION -eq ''1'') { Write-Output ''FAILED: test_y expected 4 got 5''; exit 1 }; Write-Output ''ok''; exit 0' }
+        steps = @(@{ label = 'A1'; rotate = $true }, @{ label = 'A2'; rotate = $true }, @{ label = 'DONE'; next = 'DONE: all items closed' }); stop = 'done'; sessions = 3
+        check = {
+            param($lines, $dir)
+            $s = @($lines | Where-Object type -eq 'session')
+            $b1 = Test-SessionBrief $lines $dir 1; $b2 = Test-SessionBrief $lines $dir 2; $b3 = Test-SessionBrief $lines $dir 3
+            @(
+                $b1.problems; $b2.problems; $b3.problems
+                if (($s.testFailStreak -join ',') -ne '1,0,0') { "testFailStreak $($s.testFailStreak -join ',')" }
+                if ($b1.text -match '## Tests after') { 's1 brief has a tests section before any test ran' }
+                if ($b2.text -notmatch '(?s)## Tests after the previous session.*\*\*Command:\*\* `if \(\$env:AGENT_LOOP_SESSION.*\*\*Result:\*\* FAIL, exit 1 .*\*\*Log:\*\* .*-s1-tests\.log.*\*\*Failure lines:\*\*.*FAILED: test_y expected 4 got 5.*Fix them') { 's2 brief lacks the failing test result' }
+                if ($b2.text -match 'in a row') { 's2 brief reports a streak for one failure' }
+                if ($b3.text -notmatch '(?s)## Tests after the previous session.*\*\*Result:\*\* pass \(') { 's3 brief lacks the passing test result' }
+                # the command text itself contains 'FAILED: test_y', so look for the failure-only parts
+                if ($b3.text -match 'Failure lines|Fix them|\*\*Log:\*\*') { 's3 brief still carries the old failure' }
+            )
+        }
+    }
+    # C2: -StopOnTestFailures 2 stops as blocked after the second failing run in a row, at an item end
+    'tests-stop'        = @{ args = @{ UntilDone = $true; StopOnTestFailures = 2; TestCommand = "Write-Output 'FAILED: test_z'; exit 1" }
+        steps = @(@{ label = 'A1'; commit = $true }, @{ label = 'A2'; commit = $true }, @{ label = 'A3'; commit = $true }, @{ label = 'DONE'; next = 'DONE' }); stop = 'blocked'; sessions = 2
+        check = {
+            param($lines, $dir)
+            $s = @($lines | Where-Object type -eq 'session')
+            $start = $lines | Where-Object type -eq 'loop-start' | Select-Object -First 1
+            $b2 = Test-SessionBrief $lines $dir 2
+            @(
+                $b2.problems
+                if ($start.stopOnTestFailures -ne 2) { "loop-start.stopOnTestFailures $($start.stopOnTestFailures)" }
+                if (($s.testFailStreak -join ',') -ne '1,2') { "testFailStreak $($s.testFailStreak -join ',')" }
+                if ($s[0].outcome -ne 'finished') { "s1 outcome $($s[0].outcome)" }
+                if ($s[1].decision -ne 'tests failed after 2 sessions in a row - stopping for the owner') { "s2 decision '$($s[1].decision)'" }
+                if ($b2.text -notmatch 'FAILED: test_z') { 's2 brief lacks the failure line' }
+            )
+        }
+    }
+    # C2: a passing run resets the streak, so alternating failures never reach 2
+    'tests-stop-reset'  = @{ args = @{ UntilDone = $true; StopOnTestFailures = 2; TestCommand = 'if ([int]$env:AGENT_LOOP_SESSION % 2) { Write-Output ''FAILED: odd''; exit 1 }; exit 0' }
+        steps = @(@{ label = 'A1'; commit = $true }, @{ label = 'A2'; commit = $true }, @{ label = 'A3'; commit = $true }, @{ label = 'DONE'; next = 'DONE' }); stop = 'done'; sessions = 4
+        check = {
+            param($lines, $dir)
+            $s = @($lines | Where-Object type -eq 'session')
+            @(if (($s.testFailStreak -join ',') -ne '1,0,1,0') { "testFailStreak $($s.testFailStreak -join ',')" })
+        }
+    }
+    # C2: without -StopOnTestFailures, failing tests never stop the run; the brief reports the streak
+    'tests-nostop'      = @{ args = @{ UntilDone = $true; TestCommand = "Write-Output 'FAILED: always'; exit 1" }
+        steps = @(@{ label = 'A1'; commit = $true }, @{ label = 'A2'; commit = $true }, @{ label = 'DONE'; next = 'DONE' }); stop = 'done'; sessions = 3
+        check = {
+            param($lines, $dir)
+            $s = @($lines | Where-Object type -eq 'session')
+            $start = $lines | Where-Object type -eq 'loop-start' | Select-Object -First 1
+            $b3 = Test-SessionBrief $lines $dir 3
+            @(
+                $b3.problems
+                if ($start.stopOnTestFailures -ne 0) { "loop-start.stopOnTestFailures $($start.stopOnTestFailures)" }
+                if (($s.testFailStreak -join ',') -ne '1,2,3') { "testFailStreak $($s.testFailStreak -join ',')" }
+                if ($b3.text -notmatch '\*\*Result:\*\* FAIL, exit 1 \([\d.]+s\); failed after 2 sessions in a row') { 's3 brief lacks the streak' }
+            )
+        }
+    }
+    # C2: stopOnTestFailures from .claude/agent-loop.json; a boundary rotation is an item end, so it blocks too
+    'tests-stop-config' = @{ args = @{ UntilDone = $true }
+        setup = { param($dir)
+            New-Item -ItemType Directory -Force (Join-Path $dir '.claude') | Out-Null
+            Set-Content (Join-Path $dir '.claude/agent-loop.json') '{ "testCommand": "exit 1", "stopOnTestFailures": 1 }' }
+        steps = @(@{ label = 'A1'; rotate = 'boundary'; commit = $true }, @{ label = 'DONE'; next = 'DONE' }); stop = 'blocked'; sessions = 1
+        check = {
+            param($lines, $dir)
+            $s = @($lines | Where-Object type -eq 'session')
+            $start = $lines | Where-Object type -eq 'loop-start' | Select-Object -First 1
+            @(
+                if ($start.stopOnTestFailures -ne 1) { "loop-start.stopOnTestFailures $($start.stopOnTestFailures) (not read from agent-loop.json)" }
+                if ($s[0].decision -ne 'item closed at the boundary, but tests failed after 1 session in a row - stopping for the owner') { "s1 decision '$($s[0].decision)'" }
             )
         }
     }

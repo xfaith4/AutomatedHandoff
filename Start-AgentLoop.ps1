@@ -61,7 +61,15 @@ param(
     [switch]$NoBrief,
     # B5: when a session ends without a valid handoff entry, resume it once (warm cache) with a fixed
     # "write the handoff entry" prompt and --max-turns 5. Logged as a `repair` line. This turns it off.
-    [switch]$NoRepair
+    [switch]$NoRepair,
+    # C1: a test command the loop runs after every session (pwsh -Command, in the project dir), logged as session.tests.
+    # Blank = testCommand in .claude/agent-loop.json, else none. -TestTimeoutSec (else testTimeoutSec there, else 600)
+    # kills a hung run and logs it as timed out.
+    [string]$TestCommand = '',
+    [ValidateRange(1, 86400)][int]$TestTimeoutSec = 600,
+    # C2: with -UntilDone, stop as `blocked` at an item end once the test command has failed (non-zero exit, timeout
+    # or launch error) after this many sessions in a row. 0 = off. Else stopOnTestFailures in .claude/agent-loop.json.
+    [ValidateRange(0, 100)][int]$StopOnTestFailures = 0
 )
 if ($SoftLimit -ge $HardLimit) { throw "-SoftLimit ($SoftLimit) must be below -HardLimit ($HardLimit)." }
 if ($BoundaryLimit -ge $SoftLimit) { throw "-BoundaryLimit ($BoundaryLimit) must be below -SoftLimit ($SoftLimit); 0 turns it off." }
@@ -95,6 +103,29 @@ $HandoffFile = Resolve-HandoffFile $ProjectDir $HandoffFile
 $handoff = Join-Path $ProjectDir $HandoffFile
 Write-Host "Handoff file: $HandoffFile" -ForegroundColor DarkGray
 New-Item -ItemType Directory -Force -Path $runDir | Out-Null
+
+# C1: -TestCommand / -TestTimeoutSec fall back to testCommand / testTimeoutSec in .claude/agent-loop.json
+$loopCfgPath = Join-Path $ProjectDir '.claude/agent-loop.json'
+if (Test-Path -LiteralPath $loopCfgPath) {
+    try {
+        $loopCfg = Get-Content -LiteralPath $loopCfgPath -Raw | ConvertFrom-Json -ErrorAction Stop
+        if (-not $TestCommand -and $loopCfg.testCommand) { $TestCommand = [string]$loopCfg.testCommand }
+        if (-not $PSBoundParameters.ContainsKey('TestTimeoutSec') -and $loopCfg.testTimeoutSec) {
+            $cfgTimeout = [int]$loopCfg.testTimeoutSec
+            if ($cfgTimeout -ge 1 -and $cfgTimeout -le 86400) { $TestTimeoutSec = $cfgTimeout }
+            else { Write-Warning "testTimeoutSec $cfgTimeout in $loopCfgPath is outside 1-86400; using $TestTimeoutSec" }
+        }
+        if (-not $PSBoundParameters.ContainsKey('StopOnTestFailures') -and $null -ne $loopCfg.stopOnTestFailures) {
+            $cfgStop = [int]$loopCfg.stopOnTestFailures
+            if ($cfgStop -ge 0 -and $cfgStop -le 100) { $StopOnTestFailures = $cfgStop }
+            else { Write-Warning "stopOnTestFailures $cfgStop in $loopCfgPath is outside 0-100; using $StopOnTestFailures" }
+        }
+    }
+    catch { Write-Warning "$loopCfgPath unreadable, testCommand not read from it: $($_.Exception.Message)" }
+}
+if ($TestCommand) { Write-Host "Test command: $TestCommand (timeout ${TestTimeoutSec}s)" -ForegroundColor DarkGray }
+if ($StopOnTestFailures -gt 0 -and -not $TestCommand) { Write-Warning "-StopOnTestFailures $StopOnTestFailures has no effect without a test command" }
+elseif ($StopOnTestFailures -gt 0 -and -not $UntilDone) { Write-Warning "-StopOnTestFailures only stops an -UntilDone run" }
 
 if ($UntilDone -and $Prompt -eq '/handoff' -and $UntilDoneSteer) { $Prompt = "/handoff $UntilDoneSteer" }
 if ($UntilDone) {
@@ -370,7 +401,7 @@ function Get-RoadmapItem([string]$Path, [string]$Label) {
     return @()
 }
 
-function New-SessionBrief($Handoff, [int]$Session, [string]$SinceHead, [string]$RoadmapPath, [int]$MaxChars) {
+function New-SessionBrief($Handoff, [int]$Session, [string]$SinceHead, [string]$RoadmapPath, [int]$MaxChars, $LastTests = $null, [int]$TestFailStreak = 0) {
     # Facts the agent would otherwise spend its first tool calls collecting. Appended to the system prompt,
     # so it sits after the cached prefix; capped at $MaxChars, the roadmap part is cut first.
     $nl = "`n"
@@ -410,6 +441,28 @@ function New-SessionBrief($Handoff, [int]$Session, [string]$SinceHead, [string]$
         foreach ($f in @(@('Entry', $Handoff.heading, 300), @('Next', $Handoff.next, 600), @('Safe to proceed', $Handoff.safe, 300),
                 @('Owner', $Handoff.owner, 400), @('Did', $Handoff.did, 800))) {
             if ($f[1]) { [void]$sb.Append("- **$($f[0]):** $(Limit-Text $f[1] $f[2])$nl") }
+        }
+    }
+
+    # C2: the previous session's test run (session.tests), before the roadmap part so the cap cuts the roadmap first
+    if ($LastTests) {
+        [void]$sb.Append("$nl## Tests after the previous session$nl$nl")
+        [void]$sb.Append("- **Command:** ``$(Limit-Text $LastTests.command 200)``$nl")
+        $res = if ($LastTests.error) { "did not run: $(Limit-Text $LastTests.error 200)" }
+        elseif ($LastTests.timedOut) { "FAIL, timed out after $($LastTests.timeoutSec)s" }
+        elseif ($LastTests.pass) { "pass ($($LastTests.durationSec)s)" }
+        else { "FAIL, exit $($LastTests.exitCode) ($($LastTests.durationSec)s)" }
+        if (-not $LastTests.pass -and $TestFailStreak -gt 1) { $res += "; failed after $TestFailStreak sessions in a row" }
+        [void]$sb.Append("- **Result:** $res$nl")
+        if (-not $LastTests.pass) {
+            [void]$sb.Append("- **Log:** $($LastTests.log)$nl")
+            $fl = @($LastTests.failureLines)
+            if ($fl.Count) {
+                [void]$sb.Append("- **Failure lines:**$nl")
+                foreach ($l in ($fl | Select-Object -First 10)) { [void]$sb.Append("  - ``$(Limit-Text $l 160)``$nl") }
+                if ($fl.Count -gt 10) { [void]$sb.Append("  - ... $($fl.Count - 10) more in the log$nl") }
+            }
+            [void]$sb.Append("The repo's tests failed after the previous session. Fix them, or record in the handoff why they fail, before starting new work.$nl")
         }
     }
 
@@ -467,6 +520,62 @@ function Invoke-HandoffRepair([string]$SessionId, [string]$Trigger, [string[]]$P
     return $r
 }
 
+# C1: run the repo's test command between sessions, loop-side. It runs through this pwsh (-NoProfile -Command) in the
+# project dir, with stdout and stderr read asynchronously so a chatty command cannot fill a pipe and hang. Past
+# -TestTimeoutSec the whole process tree is killed and the run is logged as timed out instead of stalling the loop.
+# Output goes to runs/<stamp>-s<n>-tests.log; the logged failureLines are the first 40 lines that look like a failure
+# (fail/error/exception/assert), or the last 40 output lines when none match. A passing run logs none.
+function Invoke-TestCommand([string]$Command, [int]$TimeoutSec, [string]$LogFile) {
+    $r = [ordered]@{ command = $Command; exitCode = $null; pass = $false; timedOut = $false; durationSec = $null
+        timeoutSec = $TimeoutSec; failureLines = @(); log = $LogFile; error = $null }
+    $t0 = Get-Date
+    $out = ''; $err = ''
+    $p = $null
+    try {
+        $psi = [Diagnostics.ProcessStartInfo]::new(([Environment]::ProcessPath ?? (Get-Process -Id $PID).Path))
+        foreach ($a in '-NoProfile', '-NonInteractive', '-Command', $Command) { $psi.ArgumentList.Add($a) }
+        $psi.WorkingDirectory = $ProjectDir
+        $psi.UseShellExecute = $false
+        $psi.RedirectStandardOutput = $true
+        $psi.RedirectStandardError = $true
+        $psi.RedirectStandardInput = $true    # closed at once, so a command that prompts reads EOF instead of hanging
+        $psi.StandardOutputEncoding = [Text.UTF8Encoding]::new($false)
+        $psi.StandardErrorEncoding = [Text.UTF8Encoding]::new($false)
+        $p = [Diagnostics.Process]::Start($psi)
+        $p.StandardInput.Close()
+        $outTask = $p.StandardOutput.ReadToEndAsync()
+        $errTask = $p.StandardError.ReadToEndAsync()
+        if ($p.WaitForExit($TimeoutSec * 1000)) {
+            $p.WaitForExit()                  # the no-argument overload also waits for the redirected streams to drain
+            $r.exitCode = $p.ExitCode
+        }
+        else {
+            $r.timedOut = $true
+            try { $p.Kill($true) } catch { Write-Warning "Test command kill failed: $($_.Exception.Message)" }
+            [void]$p.WaitForExit(10000)
+        }
+        # After a kill, a grandchild that kept the pipe open could block these reads; give them a bounded wait
+        if ($outTask.Wait(10000)) { $out = $outTask.Result }
+        if ($errTask.Wait(10000)) { $err = $errTask.Result }
+    }
+    catch { $r.error = $_.Exception.Message; Write-Warning "Test command failed to run: $($r.error)" }
+    finally { if ($p) { $p.Dispose() } }
+    $r.durationSec = [math]::Round(((Get-Date) - $t0).TotalSeconds, 1)
+    $r.pass = -not $r.timedOut -and -not $r.error -and $r.exitCode -eq 0
+    $text = $out + $(if ($err) { "`n--- stderr ---`n$err" })
+    if ($r.timedOut) { $text += "`n--- killed after $TimeoutSec s (-TestTimeoutSec) ---" }
+    try { [IO.File]::WriteAllText($LogFile, $text, [Text.UTF8Encoding]::new($false)) }
+    catch { Write-Warning "Test log not written: $($_.Exception.Message)" }
+    if (-not $r.pass) {
+        $lines = @(($out + "`n" + $err) -split '\r?\n' | ForEach-Object { ($_ -replace '\x1b\[[0-9;?]*[ -/]*[@-~]', '').TrimEnd() } |
+                Where-Object { $_.Trim() } | ForEach-Object { $_.Length -gt 300 ? $_.Substring(0, 300) + '...' : $_ })
+        $hits = @($lines | Where-Object { $_ -match '(?i)\b(fail(ed|ures?|s|ing)?|errors?|exception|assert\w*)\b' } | Select-Object -First 40)
+        # @() around the if: assigning an if's output unrolls a one-element array, which logged a string
+        $r.failureLines = @(if ($hits.Count) { $hits } else { $lines | Select-Object -Last 40 })
+    }
+    return $r
+}
+
 # A usage-limit or overload result. The CLI puts the message in result/errors with subtype != success.
 $rateLimitRx = '(?i)usage limit|rate.?limit|hit your limit|limit reached|out of (extra )?usage|resets? (at|in)\b|overloaded|\b429\b'
 
@@ -480,6 +589,8 @@ Write-LoopLog 'loop-start' ([ordered]@{
         rateLimitWaitMinutes = $RateLimitWaitMinutes
         softLimit = $SoftLimit; hardLimit = $HardLimit; boundaryLimit = $BoundaryLimit; mcp = $mcpMode; hygieneHook = $hygieneMode
         repair = -not $NoRepair
+        testCommand = if ($TestCommand) { $TestCommand } else { $null }; testTimeoutSec = $TestTimeoutSec
+        stopOnTestFailures = $StopOnTestFailures
     })
 $sessions = [System.Collections.Generic.List[object]]::new()
 $stopReason = 'max-sessions'
@@ -491,6 +602,8 @@ $rateWaits = 0
 $prevBrief = Get-HandoffBrief $handoff
 $roadmapPath = if ([IO.Path]::IsPathRooted($RoadmapFile)) { $RoadmapFile } else { Join-Path $ProjectDir $RoadmapFile }
 $prevSessionHead = $null
+$prevTests = $null        # C2: the previous session's session.tests, for the next brief
+$testFailStreak = 0       # C2: sessions in a row whose test run did not pass (a session without a run leaves it as is)
 
 for ($n = 1; $n -le $MaxSessions; $n++) {
     Remove-Item $flag -ErrorAction SilentlyContinue
@@ -505,7 +618,7 @@ for ($n = 1; $n -le $MaxSessions; $n++) {
     $briefInfo = $null
     if (-not $NoBrief) {
         try {
-            $briefText = New-SessionBrief $prevBrief $n $prevSessionHead $roadmapPath $BriefMaxChars
+            $briefText = New-SessionBrief $prevBrief $n $prevSessionHead $roadmapPath $BriefMaxChars $prevTests $testFailStreak
             $briefPath = Join-Path $runDir "$stamp-s$n-brief.md"
             $briefBytes = [Text.UTF8Encoding]::new($false).GetBytes($briefText)
             [IO.File]::WriteAllBytes($briefPath, $briefBytes)
@@ -603,6 +716,14 @@ for ($n = 1; $n -le $MaxSessions; $n++) {
     }
     $handoffLint = [ordered]@{ pass = $lintProblems.Count -eq 0; problems = $lintProblems; guardBlocked = $guardBlocked }
 
+    # C1: the repo's tests as this session (and its repair) left the tree; null without a test command
+    $tests = $null
+    if ($TestCommand) {
+        Write-Host "  tests: $(Limit-Text $TestCommand 90)" -ForegroundColor DarkGray
+        $tests = Invoke-TestCommand $TestCommand $TestTimeoutSec (Join-Path $runDir "$stamp-s$n-tests.log")
+        if ($tests.pass) { $testFailStreak = 0 } else { $testFailStreak++ }
+    }
+
     $outcome = if ($rateLimited) { 'rate-limited' }
     elseif ($exit -ne 0 -or -not $result) { 'failed' }
     elseif (Test-HandoffDone $brief) { 'done' }
@@ -641,8 +762,13 @@ for ($n = 1; $n -le $MaxSessions; $n++) {
     elseif ($outcome -in 'done', 'rotated') { $stallCount = 0 }
     $prevBrief = $brief
 
+    # C2: failing tests block only at an item end, like the handoff checks; a soft-limit rotation mid-item still counts
+    # toward the streak but never stops the run itself
+    $testsBlocked = $UntilDone -and $itemEnded -and $tests -and -not $tests.pass -and
+    $StopOnTestFailures -gt 0 -and $testFailStreak -ge $StopOnTestFailures
     $blocked = $UntilDone -and $itemEnded -and (
-        ($brief.safe -match '^\s*no\b') -or ($StopOnOwnerItems -and -not (Test-OwnerNothing $brief.owner)))
+        ($brief.safe -match '^\s*no\b') -or ($StopOnOwnerItems -and -not (Test-OwnerNothing $brief.owner)) -or $testsBlocked)
+    $blockedWhy = if ($testsBlocked -and $brief.safe -notmatch '^\s*no\b') { "tests failed after $testFailStreak session$($testFailStreak -eq 1 ? '' : 's') in a row" } else { 'handoff says it cannot proceed' }
 
     # Decide: keep going or stop, and say why in one line
     $go = $false
@@ -666,14 +792,14 @@ for ($n = 1; $n -le $MaxSessions; $n++) {
         'rotated' {
             $consecutiveFailures = 0
             if ($rotateReason -ne 'boundary') { $go = $true; $decision = "context $($rotateReason -eq 'hard-limit' ? 'hard' : 'soft') limit hit - rotating to a fresh session" }
-            elseif ($blocked) { $outcome = 'blocked'; $decision = 'item closed at the boundary, but the handoff says it cannot proceed - stopping for the owner' }
+            elseif ($blocked) { $outcome = 'blocked'; $decision = "item closed at the boundary, but $blockedWhy - stopping for the owner" }
             elseif ($UntilDone -and $stallCount -ge $StallSessions) { $outcome = 'stalled'; $decision = "item boundary with no progress in $stallCount sessions - stopping" }
             else { $go = $true; $decision = 'item closed above the boundary limit - rotating to a fresh session' }
         }
         'finished' {
             $consecutiveFailures = 0
             if (-not $UntilDone) { $decision = 'session ended under the limit - task finished' }
-            elseif ($blocked) { $outcome = 'blocked'; $decision = 'handoff says it cannot proceed - stopping for the owner' }
+            elseif ($blocked) { $outcome = 'blocked'; $decision = "$blockedWhy - stopping for the owner" }
             elseif ($stallCount -ge $StallSessions) { $outcome = 'stalled'; $decision = "no progress in $stallCount sessions (same next item, no new commit) - stopping" }
             else { $go = $true; $decision = 'item finished under the limit - continuing (until-done)' }
         }
@@ -714,6 +840,8 @@ for ($n = 1; $n -le $MaxSessions; $n++) {
                 lintPass = $repair.lintPass; turns = $repair.turns; costUsd = $repair.costUsd; tokens = $repair.tokens; rawLog = $repair.rawLog } }
         startup      = $startup
         brief        = $briefInfo
+        tests        = $tests
+        testFailStreak = if ($tests) { $testFailStreak } else { $null }
     }
     Write-LoopLog 'session' $row
     $sessions.Add([pscustomobject]$row)
@@ -742,6 +870,15 @@ for ($n = 1; $n -le $MaxSessions; $n++) {
         ($repair.turns ?? '?'), [double]($repair.costUsd ?? 0)
         Write-Host ("  {0,-9} {1}" -f 'Repair', $repairText) -ForegroundColor (($repair.entryWritten -and $repair.lintPass) ? 'DarkGray' : 'Yellow')
     }
+    if ($tests) {
+        $testText = if ($tests.error) { "did not run: $($tests.error)" }
+        elseif ($tests.timedOut) { "timed out after $($tests.timeoutSec)s" }
+        elseif ($tests.pass) { "pass ($($tests.durationSec)s)" }
+        else { "FAIL exit $($tests.exitCode) ($($tests.durationSec)s)" }
+        if (-not $tests.pass -and $testFailStreak -gt 1) { $testText += " [$testFailStreak in a row$($StopOnTestFailures -gt 0 ? ", stop at $StopOnTestFailures" : '')]" }
+        if (-not $tests.pass -and @($tests.failureLines).Count) { $testText += " - $(Limit-Text @($tests.failureLines)[0] 80)" }
+        Write-Host ("  {0,-9} {1}" -f 'Tests', $testText) -ForegroundColor ($tests.pass ? 'DarkGray' : 'Yellow')
+    }
     $commitNote = if ($committed) { "$headBefore -> $headAfter (new commit)" } elseif ($headAfter) { "$headAfter (unchanged)" } else { 'not a git repo' }
     Write-Host ("  {0,-9} {1}" -f 'Commit', $commitNote)
     Write-Host ("  {0,-9} {1}" -f 'Startup', (Format-Startup $startup)) -ForegroundColor DarkGray
@@ -752,6 +889,7 @@ for ($n = 1; $n -le $MaxSessions; $n++) {
     Write-Host ("  {0,-9} {1}" -f 'Budget', $budget) -ForegroundColor DarkGray
     Write-Host ('-' * 72) -ForegroundColor Cyan
 
+    $prevTests = $tests
     if (-not $go) { break }
     if ($wait -gt 0) {
         $until = (Get-Date).AddMinutes($wait)
@@ -773,6 +911,7 @@ $sessions | Format-Table session, outcome, @{ n = 'reason'; e = { $_.rotateReaso
 @{ n = 'cost'; e = { if ($null -ne $_.costUsd) { '${0:N2}' -f $_.costUsd } } },
 @{ n = 'tokens'; e = { Format-Tokens $_.tokens } },
 durationSec, @{ n = 'denials'; e = { @($_.denials).Count } },
+@{ n = 'tests'; e = { if (-not $_.tests) { '-' } elseif ($_.tests.pass) { 'pass' } elseif ($_.tests.timedOut) { 'timeout' } else { 'FAIL' } } },
 @{ n = 'next'; e = { Limit-Text $_.handoffNext 60 } } -AutoSize | Out-Host
 Write-Host ('Totals: {0} sessions | ${1:N2} | {2} tokens' -f $sessions.Count, $totalCost, (Format-Tokens $totalTokens)) -ForegroundColor DarkGray
 Write-Host "Log: $LogPath" -ForegroundColor DarkGray
