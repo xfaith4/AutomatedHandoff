@@ -62,9 +62,12 @@ foreach ($k in 'AGENT_LOOP_SOFT_TOKENS', 'AGENT_LOOP_HARD_TOKENS', 'AGENT_LOOP_B
     $envSeen[$k] = [Environment]::GetEnvironmentVariable($k)
 }
 @{ args = @($args); env = $envSeen } | ConvertTo-Json -Depth 4 | Set-Content (Join-Path $stateDir "fake-call-$($i + 1).json")
+# The init event reports the resolved model, as the CLI does: --model's value, else the step's defaultModel, else fake-default
+$mIdx = [array]::IndexOf(@($args), '--model')
+$initModel = if ($mIdx -ge 0) { "claude-$(@($args)[$mIdx + 1])-fake" } else { $s.defaultModel ?? 'fake-default' }
 
 if ($s.startup) {
-    P @{ type = 'system'; subtype = 'init'; session_id = "fake-$($i + 1)"; permissionMode = 'auto'
+    P @{ type = 'system'; subtype = 'init'; session_id = "fake-$($i + 1)"; permissionMode = 'auto'; model = $initModel
         tools = @('Read', 'Edit', 'Grep', 'Bash'); mcp_servers = @(@{ name = 'postgresql'; status = 'connected' }) }
     function Use($ctx, $id, $name, $tool, $created = 0) {
         P @{ type = 'assistant'; parent_tool_use_id = $null; message = @{ usage = @{ input_tokens = 10; cache_creation_input_tokens = $created; cache_read_input_tokens = $ctx - 10 - $created; output_tokens = 50 }
@@ -80,10 +83,17 @@ if ($s.startup) {
     Use 36000 't4' 'Edit' @{ file_path = 'C:\repo\src\a.ts' }; Res 't4' 'ok'
 }
 else {
-    P @{ type = 'system'; subtype = 'init'; session_id = "fake-$($i + 1)"; permissionMode = 'auto' }
+    P @{ type = 'system'; subtype = 'init'; session_id = "fake-$($i + 1)"; permissionMode = 'auto'; model = $initModel }
 }
 P @{ type = 'assistant'; message = @{ content = @(@{ type = 'text'; text = "fake session $($i + 1): $($s.did ?? 'working')" }) } }
 
+if ($s.error -eq 'model-limit') {
+    # The real shape of a per-model limit (CLI, 2026-12): subtype success, is_error, api_error_status 429, exit 1
+    P @{ type = 'result'; subtype = 'success'; is_error = $true; api_error_status = 429; terminal_reason = 'api_error'; num_turns = 1
+        result = "You've hit your Fable limit · resets 3pm (America/New_York). Switch to another model, or manage usage credits at https://claude.ai/settings/usage, to continue."
+        total_cost_usd = 0; usage = @{ input_tokens = 0; output_tokens = 0 }; session_id = "fake-$($i + 1)" }
+    exit 1
+}
 if ($s.error) {
     $msg = if ($s.error -eq 'rate') { "You've hit your usage limit. Resets at 3pm." } else { 'Something broke' }
     P @{ type = 'result'; subtype = 'error_during_execution'; is_error = $true; result = $msg; num_turns = 1

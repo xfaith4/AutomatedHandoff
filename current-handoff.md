@@ -2,6 +2,15 @@
 
 > Active operational context only. Newest entry first.
 
+## 2026-12-03 — Usage-limit model fallback (Fable -> Opus) (X4 next)
+
+- **Did:** Start-AgentLoop.ps1: -Model/-FallbackModels (default opus), switch model on a rate-limited session; rate-limit regex now matches per-model limits and api_error_status 429 (the DeerStandMap and MusicLibrary_v2 runs of 2026-12-03 logged failed instead). Start-Agent.ps1 pass-through; report Model row; Fake-Claude model-limit shape; 6 model-* scenarios; CLAUDE.md. Uncommitted.
+- **Verified:** Parser check: 0 errors in all .ps1. pwsh -NoProfile -File tests\Test-AgentLoop.ps1: 81 scenarios, 0 failed. Not verified: a live Start-Agent run hitting a real Fable limit and continuing on Opus.
+- **Progress:** Roadmap progress appended: 16/27 items done, phases 0/0, 11 open-items left -> docs/ROADMAP-PROGRESS.md
+- **Safe to proceed:** yes; changes uncommitted, tests green
+- **Next:** Live check: Start-Agent F:\Development\20_Staging\DeerStandMap -Max 2 while Fable is limited; confirm session 1 rate-limited and session 2 init model claude-opus-*. Then commit.
+- **Owner:** Run the live check (nested claude -p is blocked here) and approve the commit
+
 ## 2026-12-03 — Docs: README.md and ROADMAP.md rewritten for accuracy and structure (C3 next)
 
 - **Did:** README.md rewritten: purpose and three goals, Status table separating stand-in from live verification, updated flow diagram (boundary, lint, repair, tests), full Start-Agent parameter table (BoundaryLimit, NoBrief, BriefMaxChars, NoRepair, TestCommand, TestTimeoutSec, StopOnTestFailures, NoUpdate, UpdateOnly), Between-sessions section, live startup numbers, summary and file tables; removed stale reinstall and planned Stop-gating claims. ROADMAP.md: Product Intent sharpened, Current State Summary split into built / stand-in / live / not live / gaps / next, D1 wording clarified, new X5 (report shows testFailStreak) and X6 (live 0.3 until-done check) non-blockers, stale reinstall guardrail replaced. No code changes.

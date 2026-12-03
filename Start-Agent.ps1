@@ -18,7 +18,9 @@ param(
     [switch]$UntilDone,          # continue after each finished item until the handoff says DONE, is blocked, or stalls
     [double]$MaxCost = 0,        # cumulative estimated cost cap in USD (0 = none)
     [long]$MaxTokens = 0,        # cumulative token cap (0 = none)
-    [double]$RateLimitWait = 0,  # minutes to sleep on a usage-limit result before a new session (0 = stop)
+    [double]$RateLimitWait = 0,  # minutes to sleep on a usage-limit result before a new session (0 = stop), once no fallback model is left
+    [string]$Model,              # --model per session (blank = the CLI default, your /model setting)
+    [string[]]$FallbackModels,   # models to switch to, in order, after a usage limit (loop default: opus; @() = none)
     [ValidateSet('auto', 'acceptEdits', 'manual', 'dontAsk', 'plan', 'bypassPermissions')]
     [string]$Mode = 'auto',
     [string]$Prompt = '/handoff',
@@ -112,5 +114,7 @@ $loopArgs = @{
 if ($TestCommand) { $loopArgs.TestCommand = $TestCommand }
 if ($PSBoundParameters.ContainsKey('TestTimeoutSec')) { $loopArgs.TestTimeoutSec = $TestTimeoutSec }
 if ($PSBoundParameters.ContainsKey('StopOnTestFailures')) { $loopArgs.StopOnTestFailures = $StopOnTestFailures }
+if ($Model) { $loopArgs.Model = $Model }
+if ($PSBoundParameters.ContainsKey('FallbackModels')) { $loopArgs.FallbackModels = @($FallbackModels) }
 if ($McpConfig) { $loopArgs.McpConfig = (Resolve-Path $McpConfig -ErrorAction Stop).Path }
 & (Join-Path $PSScriptRoot 'Start-AgentLoop.ps1') @loopArgs

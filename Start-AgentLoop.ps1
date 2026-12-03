@@ -39,6 +39,12 @@ param(
     [switch]$StopOnOwnerItems,          # until-done: also stop when the top entry's Owner line is not "nothing"
     [double]$RateLimitWaitMinutes = 0,  # 0 = stop on a usage-limit result. Otherwise sleep this long and start a new session
     [int]$MaxRateLimitWaits = 3,
+    # Model per session (--model). Blank = the CLI's default (your /model setting). On a usage-limit result the loop
+    # moves to the next model in -FallbackModels and starts a new session at once, and stays on it for the rest of the
+    # run. -RateLimitWaitMinutes applies only once the list is used up; after that wait it starts again from -Model.
+    # A '--model x' in -ExtraArgs is taken as -Model. -FallbackModels @() turns the fallback off.
+    [string]$Model = '',
+    [string[]]$FallbackModels = @('opus'),
 
     # Context budget per session. context-guard.ps1 reads it from AGENT_LOOP_SOFT_TOKENS / AGENT_LOOP_HARD_TOKENS.
     # Auto-compaction is near 200k and the wrap-up (finish the step, write the handoff) needs 10-20k, so 190k is the ceiling.
@@ -75,6 +81,18 @@ if ($SoftLimit -ge $HardLimit) { throw "-SoftLimit ($SoftLimit) must be below -H
 if ($BoundaryLimit -ge $SoftLimit) { throw "-BoundaryLimit ($BoundaryLimit) must be below -SoftLimit ($SoftLimit); 0 turns it off." }
 if ($McpConfig -and -not (Test-Path -LiteralPath $McpConfig -PathType Leaf)) { throw "-McpConfig file not found: $McpConfig" }
 if ($McpConfig) { $McpConfig = (Resolve-Path -LiteralPath $McpConfig).Path }
+
+# Lift a '--model x' out of -ExtraArgs so the loop owns the model and can fall back from it
+$ExtraArgs = @($ExtraArgs)
+$mi = [array]::IndexOf($ExtraArgs, '--model')
+if ($mi -ge 0) {
+    if ($mi + 1 -ge $ExtraArgs.Count) { throw "'--model' in -ExtraArgs has no value." }
+    if (-not $Model) { $Model = $ExtraArgs[$mi + 1] }
+    else { Write-Warning "-Model $Model given; '--model $($ExtraArgs[$mi + 1])' in -ExtraArgs ignored" }
+    $ExtraArgs = @(for ($j = 0; $j -lt $ExtraArgs.Count; $j++) { if ($j -ne $mi -and $j -ne $mi + 1) { $ExtraArgs[$j] } })
+}
+# Index 0 is -Model ('' = the CLI default); the rest are tried in order after a usage limit
+$modelChain = @(@($Model) + @($FallbackModels | Where-Object { $_ -and $_ -ne $Model } | Select-Object -Unique))
 
 # Locate the Claude Code CLI: explicit -> PATH -> common Windows install locations
 if (-not $ClaudePath) {
@@ -135,6 +153,7 @@ if ($UntilDone) {
         if ($MaxTokens -gt 0) { "tokens $MaxTokens" }
         "stall after $StallSessions idle sessions"
         "failures $MaxConsecutiveFailures in a row"
+        if ($modelChain.Count -gt 1) { "usage-limit fallback -> $(@($modelChain | Select-Object -Skip 1) -join ' -> ')" }
         if ($RateLimitWaitMinutes -gt 0) { "usage-limit wait $RateLimitWaitMinutes min x$MaxRateLimitWaits" } else { 'stop on usage limit' }
     ) -join ' | '
     Write-Host "Until-done mode: continue after each finished item until the handoff says DONE." -ForegroundColor Cyan
@@ -576,8 +595,10 @@ function Invoke-TestCommand([string]$Command, [int]$TimeoutSec, [string]$LogFile
     return $r
 }
 
-# A usage-limit or overload result. The CLI puts the message in result/errors with subtype != success.
-$rateLimitRx = '(?i)usage limit|rate.?limit|hit your limit|limit reached|out of (extra )?usage|resets? (at|in)\b|overloaded|\b429\b'
+# A usage-limit or overload result. The CLI puts the message in result/errors with is_error or subtype != success.
+# A per-model limit reads "You've hit your Fable limit · resets 3pm (...)" with subtype success, is_error true,
+# api_error_status 429 and exit 1; the old pattern (hit your limit, resets at|in) missed it and logged `failed`.
+$rateLimitRx = '(?i)usage limit|rate.?limit|hit your (\w+ )?limit|limit reached|out of (extra )?usage|resets? (at|in|\d)|overloaded|\b429\b'
 
 # --- loop --------------------------------------------------------------------
 
@@ -587,6 +608,7 @@ Write-LoopLog 'loop-start' ([ordered]@{
         untilDone = [bool]$UntilDone; maxCostUsd = $MaxCostUsd; maxTokens = $MaxTokens
         stallSessions = $StallSessions; maxConsecutiveFailures = $MaxConsecutiveFailures
         rateLimitWaitMinutes = $RateLimitWaitMinutes
+        model = if ($Model) { $Model } else { $null }; fallbackModels = @($modelChain | Select-Object -Skip 1)
         softLimit = $SoftLimit; hardLimit = $HardLimit; boundaryLimit = $BoundaryLimit; mcp = $mcpMode; hygieneHook = $hygieneMode
         repair = -not $NoRepair
         testCommand = if ($TestCommand) { $TestCommand } else { $null }; testTimeoutSec = $TestTimeoutSec
@@ -604,6 +626,7 @@ $roadmapPath = if ([IO.Path]::IsPathRooted($RoadmapFile)) { $RoadmapFile } else 
 $prevSessionHead = $null
 $prevTests = $null        # C2: the previous session's session.tests, for the next brief
 $testFailStreak = 0       # C2: sessions in a row whose test run did not pass (a session without a run leaves it as is)
+$modelIdx = 0             # position in $modelChain; moves on after a usage limit
 
 for ($n = 1; $n -le $MaxSessions; $n++) {
     Remove-Item $flag -ErrorAction SilentlyContinue
@@ -611,7 +634,9 @@ for ($n = 1; $n -le $MaxSessions; $n++) {
     $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
     $log = Join-Path $runDir "$stamp-s$n.jsonl"
     $headBefore = Get-GitHead
-    Write-Host "`n[$n/$MaxSessions] Fresh session -> $(Limit-Text $Prompt 90)" -ForegroundColor Cyan
+    $curModel = $modelChain[$modelIdx]
+    $modelArgs = @(if ($curModel) { '--model', $curModel })
+    Write-Host "`n[$n/$MaxSessions] Fresh session ($(if ($curModel) { $curModel } else { 'default model' })) -> $(Limit-Text $Prompt 90)" -ForegroundColor Cyan
     if ($prevBrief.exists -and $prevBrief.next) { Write-Host "  picking up: $(Limit-Text $prevBrief.next 110)" -ForegroundColor DarkGray }
 
     $briefArgs = @()
@@ -638,17 +663,18 @@ for ($n = 1; $n -le $MaxSessions; $n++) {
     $global:LASTEXITCODE = 0
     $started = Get-Date
     $sessionId = $null
+    $initModel = $null        # the model the CLI reports in its init event (the resolved name, e.g. claude-opus-5-5)
     $result = $null
     # X2: a session can emit several result events (a background task re-wakes it after the first). num_turns and
     # usage are per segment, so they are summed; total_cost_usd is cumulative, so the last one is kept.
     $resultCount = 0; $turnsSum = 0; $tokensSum = [long]0
     $denials = @()
-    & $ClaudePath -p $Prompt --permission-mode $PermissionMode --output-format stream-json --verbose @mcpArgs --add-dir $hygieneDir @briefArgs @ExtraArgs |
+    & $ClaudePath -p $Prompt --permission-mode $PermissionMode --output-format stream-json --verbose @mcpArgs --add-dir $hygieneDir @briefArgs @modelArgs @ExtraArgs |
         Tee-Object -FilePath $log |
         ForEach-Object {
             # A non-JSON line throws even under SilentlyContinue and would leave the previous $e in place
             try { $e = $_ | ConvertFrom-Json -ErrorAction Stop } catch { return }
-            if ($e.type -eq 'system' -and $e.subtype -eq 'init') { $sessionId = $e.session_id }
+            if ($e.type -eq 'system' -and $e.subtype -eq 'init') { $sessionId = $e.session_id; $initModel = $e.model }
             elseif ($e.type -eq 'assistant') {
                 $e.message.content | Where-Object type -eq 'text' |
                     ForEach-Object {
@@ -679,7 +705,7 @@ for ($n = 1; $n -le $MaxSessions; $n++) {
     $startup = Get-StartupMetrics $log
     $sid = $sessionId ?? $result.session_id
     $errText = if ($result) { "$($result.result) $(@($result.errors) -join ' ')" } else { '' }
-    $rateLimited = $result -and ($result.is_error -or $result.subtype -ne 'success') -and $errText -match $rateLimitRx
+    $rateLimited = $result -and ($result.is_error -or $result.subtype -ne 'success') -and ($errText -match $rateLimitRx -or $result.api_error_status -eq 429)
 
     $brief = Get-HandoffBrief $handoff
     $lintProblems = @(Test-HandoffEntry $handoff)
@@ -694,7 +720,7 @@ for ($n = 1; $n -le $MaxSessions; $n++) {
         # The repair session can trip the guard again (context is past the boundary or soft limit), which would
         # change this session's outcome; the main session's rotate.flag, or its absence, is what counts.
         $flagBytes = if (Test-Path -LiteralPath $flag) { [IO.File]::ReadAllBytes($flag) } else { $null }
-        $repair = Invoke-HandoffRepair $sid $trigger ($wroteEntry ? $lintFail : @()) (Join-Path $runDir "$stamp-s$n-repair.jsonl") (@($mcpArgs) + @('--add-dir', $hygieneDir) + @($briefArgs) + @($ExtraArgs))
+        $repair = Invoke-HandoffRepair $sid $trigger ($wroteEntry ? $lintFail : @()) (Join-Path $runDir "$stamp-s$n-repair.jsonl") (@($mcpArgs) + @('--add-dir', $hygieneDir) + @($briefArgs) + @($modelArgs) + @($ExtraArgs))
         if ($null -eq $flagBytes) { Remove-Item -LiteralPath $flag -ErrorAction Ignore } else { [IO.File]::WriteAllBytes($flag, $flagBytes) }
         $before = $brief
         $brief = Get-HandoffBrief $handoff
@@ -775,11 +801,19 @@ for ($n = 1; $n -le $MaxSessions; $n++) {
     $wait = 0.0
     switch ($outcome) {
         'rate-limited' {
-            if ($RateLimitWaitMinutes -gt 0 -and $rateWaits -lt $MaxRateLimitWaits) {
-                $rateWaits++; $go = $true; $wait = $RateLimitWaitMinutes
-                $decision = "usage limit hit - waiting $RateLimitWaitMinutes min ($rateWaits/$MaxRateLimitWaits), then a new session"
+            # Next model in the chain, skipping one the CLI already resolved to (default model = opus, fallback = opus)
+            $hitOn = if ($initModel) { $initModel } elseif ($curModel) { $curModel } else { 'the default model' }
+            $next = $modelIdx + 1
+            while ($next -lt $modelChain.Count -and $initModel -and $initModel -match [regex]::Escape($modelChain[$next])) { $next++ }
+            if ($next -lt $modelChain.Count) {
+                $modelIdx = $next; $go = $true
+                $decision = "usage limit hit on $hitOn - switching to $($modelChain[$next]) for a new session"
             }
-            else { $decision = 'usage limit hit - stopping' }
+            elseif ($RateLimitWaitMinutes -gt 0 -and $rateWaits -lt $MaxRateLimitWaits) {
+                $rateWaits++; $go = $true; $wait = $RateLimitWaitMinutes; $modelIdx = 0
+                $decision = "usage limit hit on $hitOn - waiting $RateLimitWaitMinutes min ($rateWaits/$MaxRateLimitWaits), then a new session"
+            }
+            else { $decision = "usage limit hit on $hitOn - stopping$(if ($modelChain.Count -gt 1) { ' (no fallback model left)' })" }
         }
         'failed' {
             $consecutiveFailures++
@@ -816,6 +850,9 @@ for ($n = 1; $n -le $MaxSessions; $n++) {
         end          = $ended.ToString('o')
         durationSec  = [math]::Round(($ended - $started).TotalSeconds, 1)
         outcome      = $outcome
+        # requested (--model; null = CLI default) and resolved (the init event's model)
+        model        = if ($curModel) { $curModel } else { $null }
+        modelUsed    = $initModel
         rotateReason = $rotateReason
         rotateTokens = $rotateTokens
         success     = $outcome -notin 'failed', 'rate-limited' -and $result.subtype -eq 'success' -and -not $result.is_error
@@ -852,6 +889,7 @@ for ($n = 1; $n -le $MaxSessions; $n++) {
     Write-Host ("-- Session $n brief ").PadRight(72, '-') -ForegroundColor Cyan
     Write-Host ("  {0,-9} {1}" -f 'Outcome', $outcome) -ForegroundColor $tone
     Write-Host ("  {0,-9} {1}" -f 'Decision', $decision) -ForegroundColor $tone
+    Write-Host ("  {0,-9} {1}" -f 'Model', $(if ($initModel) { $initModel } elseif ($curModel) { $curModel } else { 'default (not reported)' })) -ForegroundColor DarkGray
     if ($brief.exists) {
         Write-Host ("  {0,-9} {1}" -f 'Handoff', (Limit-Text $brief.heading 110))
         if ($brief.did) { Write-Host ("  {0,-9} {1}" -f 'Did', (Limit-Text $brief.did)) }
@@ -907,7 +945,8 @@ Write-LoopLog 'loop-end' ([ordered]@{
     })
 
 Write-Host "`nRun $runId - stopped: $stopReason" -ForegroundColor Cyan
-$sessions | Format-Table session, outcome, @{ n = 'reason'; e = { $_.rotateReason } }, success, turns,
+$sessions | Format-Table session, outcome, @{ n = 'model'; e = { if ($_.modelUsed) { $_.modelUsed } elseif ($_.model) { $_.model } else { '-' } } },
+@{ n = 'reason'; e = { $_.rotateReason } }, success, turns,
 @{ n = 'cost'; e = { if ($null -ne $_.costUsd) { '${0:N2}' -f $_.costUsd } } },
 @{ n = 'tokens'; e = { Format-Tokens $_.tokens } },
 durationSec, @{ n = 'denials'; e = { @($_.denials).Count } },

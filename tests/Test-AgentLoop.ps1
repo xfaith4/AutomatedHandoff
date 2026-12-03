@@ -143,10 +143,74 @@ $scenarios = [ordered]@{
     }
     'untildone-failures' = @{ args = @{ UntilDone = $true }; steps = @(@{ exit = 1 }, @{ exit = 1 }, @{ label = 'DONE' }); stop = 'failed'; sessions = 2 }
     'untildone-fail-then-ok' = @{ args = @{ UntilDone = $true }; steps = @(@{ exit = 1 }, @{ label = 'DONE'; next = 'DONE' }); stop = 'done'; sessions = 2 }
-    'ratelimit-stop'    = @{ args = @{ UntilDone = $true }; steps = @(@{ error = 'rate'; repair = 'entry' }, @{ label = 'DONE' }); stop = 'rate-limited'; sessions = 1
+    'ratelimit-stop'    = @{ args = @{ UntilDone = $true; FallbackModels = @() }; steps = @(@{ error = 'rate'; repair = 'entry' }, @{ label = 'DONE' }); stop = 'rate-limited'; sessions = 1
         check = { param($lines, $dir) @(if (@($lines | Where-Object type -eq 'repair').Count) { 'repair attempted after a usage limit (B5)' }) }
     }
-    'ratelimit-wait'    = @{ args = @{ UntilDone = $true; RateLimitWaitMinutes = 0.02 }; steps = @(@{ error = 'rate' }, @{ label = 'DONE'; next = 'DONE' }); stop = 'done'; sessions = 2 }
+    'ratelimit-wait'    = @{ args = @{ UntilDone = $true; RateLimitWaitMinutes = 0.02; FallbackModels = @() }; steps = @(@{ error = 'rate' }, @{ label = 'DONE'; next = 'DONE' }); stop = 'done'; sessions = 2 }
+    # Model fallback: a usage limit on -Model moves to the next -FallbackModels entry at once, and the run stays on it
+    'model-fallback'    = @{ args = @{ UntilDone = $true; Model = 'fable' }; steps = @(@{ error = 'model-limit' },@{ label = 'A1'; commit = $true }, @{ label = 'DONE'; next = 'DONE' }); stop = 'done'; sessions = 3
+        check = {
+            param($lines, $dir)
+            $ss = @($lines | Where-Object type -eq 'session')
+            $start = $lines | Where-Object type -eq 'loop-start' | Select-Object -First 1
+            @(
+                foreach ($p in @(@(1, 'fable'), @(2, 'opus'), @(3, 'opus'))) {
+                    $a = @((Get-Content (Join-Path $dir ".claude/state/fake-call-$($p[0]).json") -Raw | ConvertFrom-Json).args)
+                    $mi = [array]::IndexOf($a, '--model')
+                    if ($mi -lt 0 -or $a[$mi + 1] -ne $p[1]) { "s$($p[0]): --model $(if ($mi -ge 0) { $a[$mi + 1] } else { '(none)' }), expected $($p[1])" }
+                    if (@($a | Where-Object { $_ -eq '--model' }).Count -gt 1) { "s$($p[0]): --model passed twice" }
+                    $s = $ss[$p[0] - 1]
+                    if ($s.model -ne $p[1] -or $s.modelUsed -ne "claude-$($p[1])-fake") { "s$($p[0]): logged model $($s.model)/$($s.modelUsed)" }
+                }
+                if ($ss[0].decision -notmatch 'usage limit hit on claude-fable-fake - switching to opus') { "s1 decision: $($ss[0].decision)" }
+                if ($start.model -ne 'fable' -or "$(@($start.fallbackModels) -join ',')" -ne 'opus') { "loop-start model $($start.model) / $(@($start.fallbackModels) -join ',')" }
+            )
+        }
+    }
+    'model-fallback-exhausted' = @{ args = @{ UntilDone = $true; Model = 'fable'; FallbackModels = @('opus') }; steps = @(@{ error = 'rate' }, @{ error = 'rate' }, @{ label = 'DONE' }); stop = 'rate-limited'; sessions = 2
+        check = { param($lines, $dir) $s = @($lines | Where-Object type -eq 'session')[1]; @(if ($s.decision -notmatch 'stopping \(no fallback model left\)') { "s2 decision: $($s.decision)" }) }
+    }
+    # The 2026-12-03 DeerStandMap run: no -Model, CLI default Fable, the real per-model limit result -> opus next session
+    'model-real-limit'  = @{ args = @{}; steps = @(@{ error = 'model-limit'; defaultModel = 'claude-fable-5-1' }, @{ label = 'A1' }); stop = 'finished'; sessions = 2
+        check = {
+            param($lines, $dir)
+            $ss = @($lines | Where-Object type -eq 'session')
+            $a = @((Get-Content (Join-Path $dir '.claude/state/fake-call-2.json') -Raw | ConvertFrom-Json).args)
+            @(
+                if ($ss[0].outcome -ne 'rate-limited') { "s1 outcome $($ss[0].outcome), expected rate-limited" }
+                if ($ss[0].decision -notmatch 'hit on claude-fable-5-1 - switching to opus') { "s1 decision: $($ss[0].decision)" }
+                if ($a[[array]::IndexOf($a, '--model') + 1] -ne 'opus') { "s2 args: $($a -join ' ')" }
+            )
+        }
+    }
+    # No -Model: the CLI default resolved to opus, so the opus fallback is skipped instead of burning a session on it
+    'model-default-skip' = @{ args = @{ UntilDone = $true }; steps = @(@{ error = 'rate'; defaultModel = 'claude-opus-5-5' }, @{ label = 'DONE' }); stop = 'rate-limited'; sessions = 1
+        check = {
+            param($lines, $dir)
+            $a = @((Get-Content (Join-Path $dir '.claude/state/fake-call-1.json') -Raw | ConvertFrom-Json).args)
+            $s = @($lines | Where-Object type -eq 'session')[0]
+            @(
+                if ($a -contains '--model') { '--model passed without -Model' }
+                if ($null -ne $s.model -or $s.modelUsed -ne 'claude-opus-5-5') { "logged model $($s.model)/$($s.modelUsed)" }
+            )
+        }
+    }
+    # After the fallback list is used up, a usage-limit wait starts again from -Model
+    'model-wait-reset'  = @{ args = @{ UntilDone = $true; Model = 'fable'; RateLimitWaitMinutes = 0.01 }; steps = @(@{ error = 'rate' }, @{ error = 'rate' }, @{ label = 'DONE'; next = 'DONE' }); stop = 'done'; sessions = 3
+        check = { param($lines, $dir) $m = @($lines | Where-Object type -eq 'session' | ForEach-Object model) -join ','; @(if ($m -ne 'fable,opus,fable') { "models $m, expected fable,opus,fable" }) }
+    }
+    # '--model x' in -ExtraArgs becomes -Model: passed once, and the fallback still applies
+    'model-extraargs'   = @{ args = @{ UntilDone = $true; ExtraArgs = @('--allowedTools', 'Read', '--model', 'sonnet') }; steps = @(@{ error = 'rate' }, @{ label = 'DONE'; next = 'DONE' }); stop = 'done'; sessions = 2
+        check = {
+            param($lines, $dir)
+            @(foreach ($p in @(@(1, 'sonnet'), @(2, 'opus'))) {
+                    $a = @((Get-Content (Join-Path $dir ".claude/state/fake-call-$($p[0]).json") -Raw | ConvertFrom-Json).args)
+                    $mi = [array]::IndexOf($a, '--model')
+                    if (@($a | Where-Object { $_ -eq '--model' }).Count -ne 1 -or $a[$mi + 1] -ne $p[1]) { "s$($p[0]) args: $($a -join ' ')" }
+                    if ($a -notcontains '--allowedTools') { "s$($p[0]): other -ExtraArgs dropped" }
+                })
+        }
+    }
     'untildone-maxsessions' = @{ args = @{ UntilDone = $true; MaxSessions = 2 }; steps = @(@{ label = 'A1'; commit = $true }, @{ label = 'A2'; commit = $true }, @{ label = 'A3' }); stop = 'max-sessions'; sessions = 2 }
     # Startup defaults: no MCP servers, guard and hygiene budgets, hygiene hook on the repo handoff, metrics logged, env restored
     'startup-defaults'  = @{ args = @{}; steps = @(@{ label = 'A1'; startup = $true }); stop = 'finished'; sessions = 1

@@ -471,6 +471,18 @@
       "next": "C3: add -RepairModel (default sonnet) to Invoke-HandoffRepair in Start-AgentLoop.ps1, log it on the repair line, extend the repair-* scenarios in tests/Test-AgentLoop.ps1",
       "nextLabel": "C3",
       "owner": "Review and commit README.md and ROADMAP.md; X4 and X6 live checks when convenient"
+    },
+    {
+      "type": "handoff",
+      "recordedAt": "2026-12-03T05:12:40-05:00",
+      "summary": "Usage-limit model fallback (Fable -> Opus)",
+      "did": "Start-AgentLoop.ps1: -Model/-FallbackModels (default opus), switch model on a rate-limited session; rate-limit regex now matches per-model limits and api_error_status 429 (the DeerStandMap and MusicLibrary_v2 runs of 2026-12-03 logged failed instead). Start-Agent.ps1 pass-through; report Model row; Fake-Claude model-limit shape; 6 model-* scenarios; CLAUDE.md. Uncommitted.",
+      "verified": "Parser check: 0 errors in all .ps1. pwsh -NoProfile -File tests\\Test-AgentLoop.ps1: 81 scenarios, 0 failed. Not verified: a live Start-Agent run hitting a real Fable limit and continuing on Opus.",
+      "progress": "Roadmap progress appended: 16/27 items done, phases 0/0, 11 open-items left -> docs/ROADMAP-PROGRESS.md",
+      "safeToProceed": "yes; changes uncommitted, tests green",
+      "next": "Live check: Start-Agent F:\\Development\\20_Staging\\DeerStandMap -Max 2 while Fable is limited; confirm session 1 rate-limited and session 2 init model claude-opus-*. Then commit.",
+      "nextLabel": "X4",
+      "owner": "Run the live check (nested claude -p is blocked here) and approve the commit"
     }
   ]
 }
