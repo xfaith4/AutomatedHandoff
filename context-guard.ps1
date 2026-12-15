@@ -53,17 +53,39 @@ try {
     $state = if (Test-Path $stateFile) { Get-Content $stateFile -Raw | ConvertFrom-Json }
     else { [pscustomobject]@{ startedTicks = [DateTime]::UtcNow.Ticks; warned = $false; lastTokens = 0 } }
 
+    # Reads the last $MaxBytes of the transcript (the whole file when $MaxBytes is 0 or the file is smaller) with
+    # shared access, so claude's open write handle is no obstacle, and drops the partial first line of a window.
+    # Not Get-Content -Tail: that is roughly quadratic in line length, and one 1.3 MB tool result in the last 200
+    # lines made every tool call wait 8 minutes (2026-12-15 run; 456 s on a 1.4 MB line vs 13 ms for a plain read).
+    function Read-TranscriptLines([string]$Path, [long]$MaxBytes) {
+        $fs = [IO.FileStream]::new($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read,
+            [IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete)
+        try {
+            $partial = $MaxBytes -gt 0 -and $fs.Length -gt $MaxBytes
+            if ($partial) { [void]$fs.Seek(-$MaxBytes, [IO.SeekOrigin]::End) }
+            $text = [IO.StreamReader]::new($fs, [Text.Encoding]::UTF8).ReadToEnd()
+        }
+        finally { $fs.Dispose() }
+        $lines = @($text -split "`n")
+        if ($partial) { $lines = @($lines | Select-Object -Skip 1) }
+        return , $lines
+    }
+
     function Get-ContextTokens([string]$Path) {
-        if (-not $Path -or -not (Test-Path $Path)) { return 0 }
-        $lines = @(Get-Content -LiteralPath $Path -Tail 200)   # @() so a 1-line file isn't indexed as chars
-        for ($i = $lines.Count - 1; $i -ge 0; $i--) {
-            try { $e = $lines[$i] | ConvertFrom-Json -ErrorAction Stop } catch { continue }
-            $u = $e.message.usage
-            if ($e.type -eq 'assistant' -and $u -and -not $e.isSidechain) {
-                # Context = everything sent in + what was generated on the last turn
-                return [int]($u.input_tokens + $u.cache_creation_input_tokens +
-                    $u.cache_read_input_tokens + $u.output_tokens)
+        if (-not $Path -or -not (Test-Path -LiteralPath $Path)) { return 0 }
+        foreach ($window in 2MB, 0) {   # the last 2 MB first; the whole file only when that holds no usage line
+            $lines = Read-TranscriptLines $Path $window
+            for ($i = $lines.Count - 1; $i -ge 0; $i--) {
+                if ($lines[$i].Length -gt 256KB) { continue }   # a tool result; an assistant usage line is never that big
+                try { $e = $lines[$i] | ConvertFrom-Json -ErrorAction Stop } catch { continue }
+                $u = $e.message.usage
+                if ($e.type -eq 'assistant' -and $u -and -not $e.isSidechain) {
+                    # Context = everything sent in + what was generated on the last turn
+                    return [int]($u.input_tokens + $u.cache_creation_input_tokens +
+                        $u.cache_read_input_tokens + $u.output_tokens)
+                }
             }
+            if ((Get-Item -LiteralPath $Path).Length -le 2MB) { break }   # the window was already the whole file
         }
         return 0
     }

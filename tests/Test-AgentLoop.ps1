@@ -650,6 +650,10 @@ $guardCases = [ordered]@{
     'guard-soft-warned'         = @{ event = 'PostToolUse'; runId = 'test-run'; handoff = $hGood; warned = $true; tokens = 180000; expectBlock = $false; flag = 'soft-limit' }
     'guard-hard-limit'          = @{ event = 'PostToolUse'; runId = 'test-run'; handoff = $hGood; warned = $true; tokens = 195000; expectBlock = $true; reason = '^CONTEXT ROTATION: ~195k'; flag = 'hard-limit' }
     'guard-hard-outside-loop'   = @{ event = 'PostToolUse'; runId = $null; tokens = 195000; expectBlock = $true; reason = '^CONTEXT ROTATION'; flag = 'hard-limit' }
+    # A tool result over 1 MB after the usage line, as PostToolUse sees it. Get-Content -Tail took minutes on such a line
+    # (2026-12-15 run). 1.5 MB fits the guard's 2 MB window; 3 MB forces the whole-file fallback. Both must stay fast.
+    'guard-big-line'            = @{ event = 'PostToolUse'; runId = 'test-run'; handoff = $hGood; tokens = 175000; bigLine = 1500000; maxSec = 20; expectBlock = $true; reason = '^CONTEXT ROTATION: ~175k'; flag = 'soft-limit' }
+    'guard-big-line-window'     = @{ event = 'PostToolUse'; runId = 'test-run'; handoff = $hGood; tokens = 175000; bigLine = 3000000; maxSec = 20; expectBlock = $true; reason = '^CONTEXT ROTATION: ~175k'; flag = 'soft-limit' }
 }
 $results = @($results) + @(foreach ($name in $guardCases.Keys) {
     if ($Only -and $name -ne $Only) { continue }
@@ -669,13 +673,16 @@ $results = @($results) + @(foreach ($name in $guardCases.Keys) {
     if ($gc.tokens) {
         @{ type = 'assistant'; message = @{ usage = @{ input_tokens = 10; cache_creation_input_tokens = 0; cache_read_input_tokens = $gc.tokens - 60; output_tokens = 50 } } } |
             ConvertTo-Json -Compress -Depth 4 | Set-Content $transcript
+        if ($gc.bigLine) { Add-Content $transcript ('{"type":"user","message":{"content":"' + ('x' * $gc.bigLine) + '"}}') }
     }
     $event = $gc.event ?? 'Stop'
     $payload = @{ session_id = 'guard-test'; cwd = $dir; stop_hook_active = [bool]$gc.stopActive; transcript_path = $transcript } | ConvertTo-Json -Compress
     $saved = @{ AGENT_LOOP_RUN_ID = $env:AGENT_LOOP_RUN_ID; CLAUDE_PROJECT_DIR = $env:CLAUDE_PROJECT_DIR; AGENT_LOOP_BOUNDARY_TOKENS = $env:AGENT_LOOP_BOUNDARY_TOKENS }
     try {
         $env:AGENT_LOOP_RUN_ID = $gc.runId; $env:CLAUDE_PROJECT_DIR = $dir; $env:AGENT_LOOP_BOUNDARY_TOKENS = $gc.boundaryEnv
+        $sw = [Diagnostics.Stopwatch]::StartNew()
         $out = ($payload | pwsh -NoProfile -File $guard -Event $event 2>&1 | Out-String).Trim()
+        $sw.Stop()
     }
     finally { foreach ($k in $saved.Keys) { [Environment]::SetEnvironmentVariable($k, $saved[$k]) } }
     $blocked = $out -match '"decision"\s*:\s*"block"'
@@ -697,6 +704,7 @@ $results = @($results) + @(foreach ($name in $guardCases.Keys) {
             "rotate.flag '$flagText' is not JSON with reason $($gc.flag), sessionId guard-test, tokens $($gc.tokens) and ts"
         }
         elseif (-not $gc.flag -and $null -ne $flagText) { "unexpected rotate.flag '$flagText'" }
+        if ($gc.maxSec -and $sw.Elapsed.TotalSeconds -gt $gc.maxSec) { "guard took $([int]$sw.Elapsed.TotalSeconds) s, limit $($gc.maxSec) s" }
     )
     [pscustomobject]@{
         scenario = $name; expectStop = $(if ($gc.expectBlock) { 'block' } else { 'allow' }); stop = $(if ($blocked) { 'block' } else { 'allow' })

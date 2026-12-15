@@ -63,8 +63,15 @@ if (-not $SkipHooks) {
         $cmd = "pwsh -NoProfile -File `"$guard`" -Event $evt"
         $existing = @($settings.hooks[$evt])
         $already = $existing | Where-Object { $_.hooks.command -match 'context-guard\.ps1' }
-        if ($already) { Write-Host "$evt hook already present - skipped"; continue }
-        $entry = @{ hooks = @(@{ type = 'command'; command = $cmd }) }
+        if ($already) {
+            # Caps a slow guard at seconds, not minutes (the 2026-12-15 run paid 8 minutes a tool call). Added to an
+            # entry from an earlier install that has no timeout.
+            $noTimeout = @($already.hooks | Where-Object { $_.command -match 'context-guard\.ps1' -and -not $_.timeout })
+            foreach ($h in $noTimeout) { $h.timeout = 30 }
+            Write-Host ("$evt hook already present - " + ($noTimeout ? 'timeout 30 added' : 'skipped'))
+            continue
+        }
+        $entry = @{ hooks = @(@{ type = 'command'; command = $cmd; timeout = 30 }) }
         if ($evt -eq 'PostToolUse') { $entry.matcher = '*' }
         $settings.hooks[$evt] = @($existing | Where-Object { $_ }) + $entry
         Write-Host "$evt hook added" -ForegroundColor Green

@@ -18,7 +18,7 @@ How it has been verified:
 
 | What | Evidence |
 | --- | --- |
-| Loop decisions, guard, brief, lint, repair, test runs, auto-update | 75 scenarios in `tests/Test-AgentLoop.ps1`, all run against a stand-in CLI (`tests/Fake-Claude.ps1`) |
+| Loop decisions, guard, brief, lint, repair, test runs, auto-update | 83 scenarios in `tests/Test-AgentLoop.ps1`, all run against a stand-in CLI (`tests/Fake-Claude.ps1`) |
 | Rotation, run log, report, no-MCP startup, session brief | Live single-session runs on a real repository (2026-11-11, runs `20261111-062509` and `20261111-064504`) |
 | Handoff lint and repair, boundary rotation, rotation reasons, test command, `-StopOnTestFailures` | **Stand-in only.** Not yet run live (roadmap items X4 and X6) |
 | Until-done mode end to end | **Stand-in only.** No live multi-item run recorded |
@@ -200,14 +200,14 @@ With `-TestCommand`, the loop runs the command after each session and its repair
 
 `context-guard.ps1` is registered at user level, so it runs in every Claude Code session:
 
-- **PostToolUse** adds up the last main-chain assistant turn's token usage from the transcript tail.
+- **PostToolUse** adds up the last main-chain assistant turn's token usage from the transcript tail. It reads the last 2 MB of the file directly (the whole file only if that holds no usage line) and skips lines over 256 KB. Before 2026-12-15 it used `Get-Content -Tail 200`, which is roughly quadratic in line length: a tool result over 1 MB in the tail cost every later tool call minutes, not seconds.
   - Inside a loop run, below the soft limit: if the handoff was written this session and context is at or above `-BoundaryLimit`, it writes `rotate.flag` with reason `boundary` and blocks once, telling the agent to commit, check Next and stop.
   - At `-SoftLimit` it writes `rotate.flag` (`soft-limit`) and blocks with a "finish the step, write the handoff, stop" message.
   - Past `-HardLimit` it rewrites the flag (`hard-limit`) and blocks on every tool call.
   - The flag is JSON, `{reason, sessionId, tokens, ts}`. The loop logs it as `rotateReason` and `rotateTokens`.
 - **Stop** acts only inside a loop run, when `AGENT_LOOP_RUN_ID` is set. It blocks once if the handoff wasn't written this session, and once more if the new entry fails the lint. Interactive sessions are never blocked on Stop.
 
-The loop passes its limits to the guard through `AGENT_LOOP_SOFT_TOKENS`, `AGENT_LOOP_HARD_TOKENS` and `AGENT_LOOP_BOUNDARY_TOKENS`. The guard always exits 0 and reports its own errors on stderr, so a fault in the guard never breaks the agent.
+The loop passes its limits to the guard through `AGENT_LOOP_SOFT_TOKENS`, `AGENT_LOOP_HARD_TOKENS` and `AGENT_LOOP_BOUNDARY_TOKENS`. The guard always exits 0 and reports its own errors on stderr, so a fault in the guard never breaks the agent. The installer registers both hook entries with `timeout: 30`, so a slow guard costs seconds, not minutes.
 
 ## Startup overhead
 

@@ -2,6 +2,15 @@
 
 > Active operational context only. Newest entry first.
 
+## 2026-12-15 — Guard PostToolUse latency fix: replace Get-Content -Tail with a windowed FileStream read (X4 next)
+
+- **Did:** context-guard.ps1: Read-TranscriptLines reads the last 2 MB (whole file as fallback) with shared access and skips lines over 256 KB; Get-Content -Tail 200 was quadratic in line length (456 s on a 1.4 MB line vs 13 ms). Install-AgentLoop.ps1: hook entries get timeout 30, added to existing entries too. ~/.claude/settings.json: timeout 30 on both context-guard entries (backed up). tests/Test-AgentLoop.ps1: guard-big-line and guard-big-line-window (bigLine, maxSec). CLAUDE.md and README.md updated. Installed copy synced with Install-AgentLoop.ps1 -FilesOnly. Uncommitted.
+- **Verified:** Parser check: 0 errors in all .ps1. pwsh -NoProfile -File tests\Test-AgentLoop.ps1: 83 scenarios, 0 failed. Guard end to end on a 1.4 MB-line transcript: 577 ms (was 456 s for the read alone). Not verified: a live Start-Agent run showing per-tool latency back to seconds after a large Read; whether the hook timeout is enforced in headless runs.
+- **Progress:** Roadmap progress appended: 16/27 items done, phases 0/0, 11 open-items left -> docs/ROADMAP-PROGRESS.md
+- **Safe to proceed:** yes; tests green, changes uncommitted
+- **Next:** Commit, then live check: Start-Agent on a repo where the agent reads a >1 MB file; confirm tool calls after it return in seconds in runs/<stamp>-s<n>.jsonl timestamps
+- **Owner:** Run the live check (nested claude -p is blocked here) and approve the commit
+
 ## 2026-12-03 — Usage-limit model fallback (Fable -> Opus) (X4 next)
 
 - **Did:** Start-AgentLoop.ps1: -Model/-FallbackModels (default opus), switch model on a rate-limited session; rate-limit regex now matches per-model limits and api_error_status 429 (the DeerStandMap and MusicLibrary_v2 runs of 2026-12-03 logged failed instead). Start-Agent.ps1 pass-through; report Model row; Fake-Claude model-limit shape; 6 model-* scenarios; CLAUDE.md. Uncommitted.

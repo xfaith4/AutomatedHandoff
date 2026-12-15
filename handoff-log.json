@@ -483,6 +483,18 @@
       "next": "Live check: Start-Agent F:\\Development\\20_Staging\\DeerStandMap -Max 2 while Fable is limited; confirm session 1 rate-limited and session 2 init model claude-opus-*. Then commit.",
       "nextLabel": "X4",
       "owner": "Run the live check (nested claude -p is blocked here) and approve the commit"
+    },
+    {
+      "type": "handoff",
+      "recordedAt": "2026-12-15T05:55:31-05:00",
+      "summary": "Guard PostToolUse latency fix: replace Get-Content -Tail with a windowed FileStream read",
+      "did": "context-guard.ps1: Read-TranscriptLines reads the last 2 MB (whole file as fallback) with shared access and skips lines over 256 KB; Get-Content -Tail 200 was quadratic in line length (456 s on a 1.4 MB line vs 13 ms). Install-AgentLoop.ps1: hook entries get timeout 30, added to existing entries too. ~/.claude/settings.json: timeout 30 on both context-guard entries (backed up). tests/Test-AgentLoop.ps1: guard-big-line and guard-big-line-window (bigLine, maxSec). CLAUDE.md and README.md updated. Installed copy synced with Install-AgentLoop.ps1 -FilesOnly. Uncommitted.",
+      "verified": "Parser check: 0 errors in all .ps1. pwsh -NoProfile -File tests\\Test-AgentLoop.ps1: 83 scenarios, 0 failed. Guard end to end on a 1.4 MB-line transcript: 577 ms (was 456 s for the read alone). Not verified: a live Start-Agent run showing per-tool latency back to seconds after a large Read; whether the hook timeout is enforced in headless runs.",
+      "progress": "Roadmap progress appended: 16/27 items done, phases 0/0, 11 open-items left -> docs/ROADMAP-PROGRESS.md",
+      "safeToProceed": "yes; tests green, changes uncommitted",
+      "next": "Commit, then live check: Start-Agent on a repo where the agent reads a >1 MB file; confirm tool calls after it return in seconds in runs/<stamp>-s<n>.jsonl timestamps",
+      "nextLabel": "X4",
+      "owner": "Run the live check (nested claude -p is blocked here) and approve the commit"
     }
   ]
 }

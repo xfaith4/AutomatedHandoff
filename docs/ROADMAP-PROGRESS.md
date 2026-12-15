@@ -4,7 +4,7 @@
 
 ## Current position
 
-As of 2026-12-03T05:12:40-05:00, commit `d46ec77` +dirty, from `ROADMAP.md`.
+As of 2026-12-15T05:55:31-05:00, commit `cdf30c1` +dirty, from `ROADMAP.md`.
 
 | Measure | Value |
 | --- | --- |
@@ -17,7 +17,7 @@ As of 2026-12-03T05:12:40-05:00, commit `d46ec77` +dirty, from `ROADMAP.md`.
 
 ## Since the previous snapshot
 
-Compared with 12/03/2026 04:49:04 (commit `5e14095` +dirty):
+Compared with 12/03/2026 05:12:40 (commit `d46ec77` +dirty):
 
 - Items completed: 0
 - Items open: 0
@@ -29,7 +29,8 @@ Compared with 12/03/2026 04:49:04 (commit `5e14095` +dirty):
 
 | Recorded | Commit | Basis | Done | Open | Phases | Weight left | Done change |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 2026-12-03T05:12:40-05:00 | `d46ec77` +dirty | checklist | 16 | 11 | 0/0 | 11 (open-items) | 0 |
+| 2026-12-15T05:55:31-05:00 | `cdf30c1` +dirty | checklist | 16 | 11 | 0/0 | 11 (open-items) | 0 |
+| 12/03/2026 05:12:40 | `d46ec77` +dirty | checklist | 16 | 11 | 0/0 | 11 (open-items) | 0 |
 | 12/03/2026 04:49:04 | `5e14095` +dirty | checklist | 16 | 11 | 0/0 | 11 (open-items) | 0 |
 | 12/01/2026 20:11:47 | `7186609` +dirty | checklist | 16 | 9 | 0/0 | 9 (open-items) | +1 |
 | 12/01/2026 08:02:36 | `7186609` +dirty | checklist | 15 | 10 | 0/0 | 10 (open-items) | +1 |
@@ -48,4 +49,3 @@ Compared with 12/03/2026 04:49:04 (commit `5e14095` +dirty):
 | 11/11/2026 06:10:14 | `90b1c9d` +dirty | checklist | 4 | 18 | 0/0 | 18 (open-items) | +1 |
 | 11/11/2026 05:51:04 | `90b1c9d` +dirty | checklist | 3 | 19 | 0/0 | 19 (open-items) | +1 |
 | 11/11/2026 00:49:58 | `90b1c9d` +dirty | checklist | 2 | 20 | 0/0 | 20 (open-items) | +2 |
-| 11/10/2026 21:43:27 | `90b1c9d` +dirty | checklist | 0 | 22 | 0/0 | 22 (open-items) | — |
