@@ -23,6 +23,8 @@
 # Every call records its arguments and the loop's env vars in .claude/state/fake-call-<n>.json; a --resume call
 # records them in fake-repair-<n>.json instead and does not advance the step counter.
 $ErrorActionPreference = 'Stop'
+# AR1: the Architect review's schema-bound call goes to Fake-Reviewer.ps1 and does not advance the step counter
+if (@($args) -contains '--json-schema') { $input | & (Join-Path $PSScriptRoot 'Fake-Reviewer.ps1') @args; exit $LASTEXITCODE }
 $steps = @(Get-Content $env:FAKE_SCENARIO -Raw | ConvertFrom-Json)
 $stateDir = Join-Path (Get-Location) '.claude/state'
 New-Item -ItemType Directory -Force -Path $stateDir | Out-Null

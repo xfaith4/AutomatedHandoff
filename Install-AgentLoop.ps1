@@ -29,7 +29,8 @@ $SourceDir = (Resolve-Path $SourceDir).Path
 # 1. Copy the runtime files that differ. Refuse the whole copy when any source script fails to parse, so a
 #    half-edited working tree never replaces a working installed copy.
 $files = 'Start-Agent.ps1', 'context-guard.ps1', 'Start-AgentLoop.ps1', 'Resolve-HandoffFile.ps1', 'New-AgentLoopReport.ps1',
-'AgentLoopReport.html', 'Invoke-LoopSummary.ps1', 'LoopSummaryPrompt.md', 'loop-summary.schema.json'
+'AgentLoopReport.html', 'Invoke-LoopSummary.ps1', 'LoopSummaryPrompt.md', 'loop-summary.schema.json',
+'Invoke-ArchitectReview.ps1', 'ArchitectReviewPrompt.md', 'architect-review.schema.json'
 $broken = foreach ($f in $files -like '*.ps1') {
     $parseErrors = $null
     [void][System.Management.Automation.Language.Parser]::ParseFile((Join-Path $SourceDir $f), [ref]$null, [ref]$parseErrors)
