@@ -1,0 +1,157 @@
+{
+  "$id": "architect_review.v1",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "AgentLoopArchitectReview",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "verdict",
+    "headline",
+    "itemWorked",
+    "nextItemCheck",
+    "findings",
+    "roadmapSuggestions",
+    "briefNote"
+  ],
+  "properties": {
+    "verdict": {
+      "type": "string",
+      "enum": [
+        "aligned",
+        "minor-drift",
+        "drift",
+        "off-roadmap"
+      ],
+      "description": "aligned: the session did the roadmap item it was pointed at and recorded it honestly. minor-drift: small record gaps a later session can fix. drift: a claim, the roadmap record or the next pointer is wrong enough to mislead the next session. off-roadmap: the session worked on something no roadmap item covers."
+    },
+    "headline": {
+      "type": "string",
+      "description": "One sentence, at most 30 words: the verdict and its most important reason."
+    },
+    "itemWorked": {
+      "type": "string",
+      "description": "The milestone ID the diff actually advanced, such as C3, or an empty string when none fits."
+    },
+    "nextItemCheck": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "handoffNext",
+        "roadmapNext",
+        "agrees",
+        "note"
+      ],
+      "properties": {
+        "handoffNext": {
+          "type": "string",
+          "description": "The label the handoff points the next session at, or an empty string."
+        },
+        "roadmapNext": {
+          "type": "string",
+          "description": "The open, unblocked item the roadmap itself says is next, or an empty string when the roadmap does not say."
+        },
+        "agrees": {
+          "type": "boolean"
+        },
+        "note": {
+          "type": "string"
+        }
+      }
+    },
+    "findings": {
+      "type": "array",
+      "description": "Judgment findings only. The loop logs its deterministic checks itself; do not repeat them.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "severity",
+          "file",
+          "message",
+          "evidence",
+          "code",
+          "claim",
+          "recommendation"
+        ],
+        "properties": {
+          "severity": {
+            "type": "string",
+            "enum": [
+              "info",
+              "warning",
+              "error"
+            ],
+            "description": "error: would mislead the next session or ship wrong behavior. warning: a real gap with a workaround. info: worth recording, no action needed now."
+          },
+          "file": {
+            "type": "string",
+            "description": "The file the finding is about (ROADMAP.md, a handoff file, a source file), or an empty string."
+          },
+          "message": {
+            "type": "string",
+            "description": "One sentence: what is wrong."
+          },
+          "evidence": {
+            "type": "string",
+            "description": "What the diff, git facts, roadmap or a file you read actually shows. Name the symbol, roadmap ID or handoff line."
+          },
+          "code": {
+            "type": "string",
+            "enum": [
+              "AR-ROADMAP-UNMOVED",
+              "AR-CLAIM-UNBACKED",
+              "AR-CLAIM-CONTRADICTED",
+              "AR-NEXT-MISMATCH",
+              "AR-SCOPE",
+              "AR-ID-CHANGED",
+              "AR-ACTIVE-RELEASE",
+              "AR-DOCS-LAG",
+              "AR-OWNER-GATE",
+              "AR-LOG-FIELD",
+              "AR-HANDOFF-VAGUE",
+              "AR-OTHER"
+            ]
+          },
+          "claim": {
+            "type": "string",
+            "description": "What the handoff or roadmap says, quoted or closely paraphrased. Empty when the finding is about something unsaid."
+          },
+          "recommendation": {
+            "type": "string",
+            "description": "The one concrete fix, addressed to the next session."
+          }
+        }
+      }
+    },
+    "roadmapSuggestions": {
+      "type": "array",
+      "description": "Edits to ROADMAP.md that would make the record match the code. Input for a later writer step; never applied by the reviewer.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "target",
+          "change",
+          "reason"
+        ],
+        "properties": {
+          "target": {
+            "type": "string",
+            "description": "A milestone ID or a section name, such as C3 or 3. Current State Summary."
+          },
+          "change": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "briefNote": {
+      "type": "string",
+      "description": "At most 600 characters for the next session's brief: what to fix or keep in mind before new work. Empty when aligned with nothing to add."
+    }
+  },
+  "description": "A superset of review_findings.v1: every finding carries severity (info|warning|error), file, message and evidence, so the output also validates against that contract."
+}

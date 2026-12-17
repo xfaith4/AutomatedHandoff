@@ -22,6 +22,7 @@ How it has been verified:
 | Rotation, run log, report, no-MCP startup, session brief | Live single-session runs on a real repository (2026-11-11, runs `20261111-062509` and `20261111-064504`) |
 | Handoff lint and repair, boundary rotation, rotation reasons, test command, `-StopOnTestFailures` | **Stand-in only.** Not yet run live (roadmap items X4 and X6) |
 | Until-done mode end to end | **Stand-in only.** No live multi-item run recorded |
+| Architect review between sessions (`-ArchitectReview`) | **Stand-in only.** 11 scenarios in `tests/Test-ArchitectReview.ps1`, plus `review-on` and `review-off` in `tests/Test-AgentLoop.ps1`. No live Sonnet review yet (roadmap item AR4) |
 
 ## How it works
 
@@ -118,6 +119,9 @@ Start-Agent . -UntilDone -Max 20 -MaxCost 60 -TestCommand 'pwsh -File tests\Run.
 | `-TestCommand` | none | Command to run after each session. Falls back to `testCommand` in `.claude/agent-loop.json`. |
 | `-TestTimeoutSec` | `600` | Kill the test command after this long. Falls back to `testTimeoutSec`. |
 | `-StopOnTestFailures` | `0` (off) | With `-UntilDone`, stop as `blocked` after this many failing test runs in a row. Falls back to `stopOnTestFailures`. |
+| `-ArchitectReview` | off | After each session, review its diff and handoff against `ROADMAP.md` (read-only) and add the result to the next brief. |
+| `-ReviewModel` | `sonnet` | Model for the review call. |
+| `-ReviewMaxBudgetUsd` | `0.5` | `--max-budget-usd` for each review call. |
 | `-McpConfig` | none | Load only the MCP servers in this file. Without it, sessions load none. |
 | `-KeepMcp` | off | Load the usual MCP servers. Every session pays their fixed context cost. |
 | `-KeepHygieneInjection` | off | Let the session-hygiene hook inject its own handoff and enforce its own budget too. |
@@ -174,6 +178,7 @@ Before each session, the loop writes `runs/<stamp>-s<n>-brief.md` and passes it 
 - the first lines of `git status --porcelain`;
 - the handoff's top entry;
 - the previous test result, when there is one;
+- the Architect review of the previous session, with `-ArchitectReview`;
 - the roadmap item named by the entry's label.
 
 It is capped at `-BriefMaxChars`. The `session` log line records its length, SHA-256 and path.
@@ -195,6 +200,17 @@ If a session leaves no new entry, or an entry that fails the lint, the loop resu
 ### Test command
 
 With `-TestCommand`, the loop runs the command after each session and its repair, before it makes a decision. The command runs through `pwsh -NoProfile -NonInteractive -Command` in the repo, under the `-TestTimeoutSec` limit. Output goes to `runs/<stamp>-s<n>-tests.log`. The `session` line's `tests` field records the exit code, pass or fail, any timeout, the duration and up to 40 failure lines. The next session's brief carries the result and, on a failure, the first 10 failure lines with an instruction to fix them first.
+
+### Architect review
+
+With `-ArchitectReview`, the loop runs `Invoke-ArchitectReview.ps1` after each session's tests. It skips sessions that failed or hit a usage limit. The review compares what the session was asked to do (the handoff as it found it), what it changed (`git diff` from its start commit), and what the record says now (the new entry and `ROADMAP.md`).
+
+It works in two layers:
+
+- **Nine deterministic checks**, run in PowerShell first: one active release, the Next label exists and is open, IDs kept, checked items stamped, roadmap moved with the code, commit claims, Verified against the loop's test result, and Verified has evidence.
+- **One read-only `claude -p --json-schema` call** on `-ReviewModel`. It gets Read and Grep only, runs with hooks off, loads no MCP servers and saves no session. It judges what regexes can't: whether the session did its item, scope, docs lag, crossed owner gates, and a vague handoff.
+
+The review writes a `review` line to the log and a summary of it on `session.review`. It appends each finding to `.claude/state/architect-ledger.jsonl`, and also to `$env:AGENT_LOOP_GLOBAL_LEDGER` when that is set. The next brief gets a section of at most 900 characters. The review is advisory: it never stops the run. If the model call fails, the deterministic findings are still logged. The output contract is `architect-review.schema.json`, whose findings also validate as `review_findings.v1`. Design notes and the guesses behind the defaults are in [docs/architect-reviewer.md](docs/architect-reviewer.md).
 
 ## Context guard
 
@@ -250,6 +266,8 @@ Everything is written under `<repo>/.claude/state/`:
 | `runs/<stamp>-s<n>.jsonl` | Raw stream-json output of each session, next to a snapshot of its handoff. |
 | `runs/<stamp>-s<n>-brief.md`, `-repair.jsonl`, `-tests.log` | The brief, repair stream and test output for each session. |
 | `runs/<runId>-summary-digest.md` | The digest the end-of-run summary is built from. |
+| `runs/<stamp>-s<n>-handoff-before.md`, `runs/<runId>-s<n>-review-digest.md`, `-review-brief.md` | With `-ArchitectReview`: the handoff as the session found it, what the reviewer read, and what the next brief got. |
+| `architect-ledger.jsonl` | With `-ArchitectReview`: one line per review finding, across runs. |
 | `agent-loop-report.html` | Standalone report, rebuilt at the end of every loop. |
 | `<session_id>.json`, `rotate.flag` | Guard state. |
 | `mcp-none.json`, `hygiene-map.json` | The empty MCP config and the hygiene-hook map passed to each session. |
@@ -274,9 +292,11 @@ pwsh -File ~/.claude/agent-loop/New-AgentLoopReport.ps1 -LogPath .\.claude\state
 | `context-guard.ps1` | `PostToolUse` and `Stop` hook. |
 | `Resolve-HandoffFile.ps1` | Handoff path resolution and `Test-HandoffEntry`, shared by the loop and the guard. |
 | `Invoke-LoopSummary.ps1`, `LoopSummaryPrompt.md`, `loop-summary.schema.json` | End-of-run summary: digest builder, prompt and output schema. |
+| `Invoke-ArchitectReview.ps1`, `ArchitectReviewPrompt.md`, `architect-review.schema.json` | Between-session Architect review: checks and digest builder, prompt and output schema. |
 | `New-AgentLoopReport.ps1`, `AgentLoopReport.html` | Report builder and template, which is also a standalone viewer. |
 | `Settings.hooks` | Reference per-project hook config. The installer doesn't use it. |
 | `tests/Test-AgentLoop.ps1`, `tests/Fake-Claude.ps1` | Stand-in scenarios and the fake CLI they run against. |
+| `tests/Test-ArchitectReview.ps1`, `tests/Fake-Reviewer.ps1` | Reviewer scenarios and the fake schema-bound CLI they run against. Fake-Claude hands `--json-schema` calls to it. |
 | `ROADMAP.md`, `current-handoff.md`, `handoff-log.json`, `docs/ROADMAP-PROGRESS.md` | This repo's plan, run handoff, handoff history and generated progress view. |
 | `review.md` | Spec for the planned handoff-snapshot work (roadmap item D1). |
 
@@ -284,6 +304,7 @@ pwsh -File ~/.claude/agent-loop/New-AgentLoopReport.ps1 -LogPath .\.claude\state
 
 ```powershell
 pwsh -NoProfile -File tests\Test-AgentLoop.ps1   # exit code = number of failed scenarios
+pwsh -NoProfile -File tests\Test-ArchitectReview.ps1   # the Architect reviewer on its own
 ```
 
 Each scenario builds a throwaway git repo under `%TEMP%\agent-loop-tests` and runs the loop against `tests/Fake-Claude.ps1`. The fake CLI prints stream-json, writes `rotate.flag` and handoff entries, and records each call's arguments and environment. The suite also runs the guard, the lint and the auto-update directly. A parse check of every `.ps1` and the live-run steps are in [CLAUDE.md](CLAUDE.md).

@@ -579,6 +579,53 @@ $scenarios = [ordered]@{
             )
         }
     }
+    # AR1: -ArchitectReview runs Invoke-ArchitectReview.ps1 after each session (stand-in: Fake-Reviewer.ps1 via
+    # Fake-Claude's --json-schema branch), logs a `review` line and session.review, and feeds the next brief
+    'review-on'         = @{ args = @{ ArchitectReview = $true }
+        setup = { param($dir)
+            Set-Content (Join-Path $dir 'ROADMAP.md') "# T`n`n## Release 0.1 — x`n`n> Status: active`n`n- [ ] [[S0]] Seed item.`n"
+            $out = Join-Path ([IO.Path]::GetTempPath()) 'agent-loop-review-out.json'
+            @{ verdict = 'minor-drift'; headline = 'No handoff entry was written.'; itemWorked = ''
+                nextItemCheck = @{ handoffNext = 'S0'; roadmapNext = 'S0'; agrees = $true; note = '' }
+                findings = @(); roadmapSuggestions = @(); briefNote = 'REVIEW-NOTE-S0: write the handoff entry.' } | ConvertTo-Json -Depth 5 | Set-Content $out
+            $env:FAKE_REVIEW_OUTPUT = $out; $env:FAKE_REVIEW_RECORD = Join-Path $dir 'review-record.json'; $env:FAKE_REVIEW_MODE = 'ok' }
+        steps = @(@{ noEntry = $true; rotate = $true }, @{ noEntry = $true }); stop = 'finished'; sessions = 2
+        check = {
+            param($lines, $dir)
+            $s = @($lines | Where-Object type -eq 'session')
+            $r = @($lines | Where-Object type -eq 'review')
+            $start = $lines | Where-Object type -eq 'loop-start' | Select-Object -First 1
+            $b2 = Test-SessionBrief $lines $dir 2
+            $rec = if (Test-Path (Join-Path $dir 'review-record.json')) { Get-Content (Join-Path $dir 'review-record.json') -Raw | ConvertFrom-Json }
+            @(
+                $b2.problems
+                if (-not $start.architectReview -or $start.reviewModel -ne 'sonnet') { "loop-start.architectReview $($start.architectReview) reviewModel $($start.reviewModel)" }
+                if (($r.session -join ',') -ne '1,2') { "review lines for sessions $($r.session -join ',')" }
+                if (($s.review.verdict -join ',') -ne 'minor-drift,minor-drift') { "session.review.verdict $($s.review.verdict -join ',')" }
+                if (@($s.review | Where-Object { $_.verdictSource -ne 'model' -or $_.error }).Count) { 'a review fell back to checks or carried an error' }
+                if ($b2.text -notmatch '(?s)## Architect review of session 1.*REVIEW-NOTE-S0') { 's2 brief lacks the session-1 review' }
+                if (-not (Get-ChildItem (Join-Path $dir '.claude/state/runs') -Filter '*-s1-handoff-before.md')) { 'no pre-session handoff copy' }
+                if (-not $rec) { 'the reviewer stand-in was not called' }
+                elseif ((@($rec.args) -join ' ') -notmatch '--tools Read,Grep --allowedTools Read,Grep') { "review args: $(@($rec.args) -join ' ')" }
+            )
+            foreach ($k in 'FAKE_REVIEW_OUTPUT', 'FAKE_REVIEW_RECORD', 'FAKE_REVIEW_MODE') { [Environment]::SetEnvironmentVariable($k, $null) }
+        }
+    }
+    # AR1: off by default: no review call, no `review` line, session.review null
+    'review-off'        = @{ args = @{}
+        steps = @(@{ noEntry = $true }); stop = 'finished'; sessions = 1
+        check = {
+            param($lines, $dir)
+            $s = @($lines | Where-Object type -eq 'session')
+            $start = $lines | Where-Object type -eq 'loop-start' | Select-Object -First 1
+            @(
+                if (@($lines | Where-Object type -eq 'review').Count) { 'review line written with the review off' }
+                if ($null -ne $s[0].review) { 'session.review set with the review off' }
+                if ($start.architectReview) { 'loop-start.architectReview true' }
+                if (Get-ChildItem (Join-Path $dir '.claude/state/runs') -Filter '*handoff-before.md') { 'pre-session handoff copied with the review off' }
+            )
+        }
+    }
 }
 
 $results = foreach ($name in $scenarios.Keys) {
@@ -764,7 +811,8 @@ $auSrc = Join-Path $work 'autoupdate-src'
 $auTools = Join-Path $work 'autoupdate-tools'
 $auProfile = Join-Path $work 'autoupdate-profile.ps1'
 $auFiles = 'Start-Agent.ps1', 'context-guard.ps1', 'Start-AgentLoop.ps1', 'Resolve-HandoffFile.ps1', 'New-AgentLoopReport.ps1',
-'AgentLoopReport.html', 'Invoke-LoopSummary.ps1', 'LoopSummaryPrompt.md', 'loop-summary.schema.json'
+'AgentLoopReport.html', 'Invoke-LoopSummary.ps1', 'LoopSummaryPrompt.md', 'loop-summary.schema.json',
+'Invoke-ArchitectReview.ps1', 'ArchitectReviewPrompt.md', 'architect-review.schema.json'
 function Get-StaleFiles { @($auFiles | Where-Object { (Get-FileHash (Join-Path $auSrc $_)).Hash -ne (Get-FileHash (Join-Path $auTools $_)).Hash }) }
 $auCases = [ordered]@{
     'autoupdate-install'     = {

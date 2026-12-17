@@ -39,6 +39,9 @@ param(
     [string]$TestCommand,        # C1: run after each session (pwsh -Command), logged as session.tests; else testCommand in .claude\agent-loop.json
     [int]$TestTimeoutSec,        # C1: kill the test command after this long (default 600, or testTimeoutSec in .claude\agent-loop.json)
     [int]$StopOnTestFailures,    # C2: -UntilDone stops as blocked after this many failing test runs in a row (0 = off, or stopOnTestFailures in .claude\agent-loop.json)
+    [switch]$ArchitectReview,    # AR1: read-only review of each session's diff and handoff against ROADMAP.md, fed into the next brief
+    [string]$ReviewModel,        # AR1: model for the review call (loop default: sonnet)
+    [double]$ReviewMaxBudgetUsd, # AR1: --max-budget-usd per review call (loop default: 0.5)
     [switch]$NoUpdate,           # skip the sync from the source folder
     [switch]$UpdateOnly          # sync from the source folder, then stop
 )
@@ -115,6 +118,9 @@ if ($TestCommand) { $loopArgs.TestCommand = $TestCommand }
 if ($PSBoundParameters.ContainsKey('TestTimeoutSec')) { $loopArgs.TestTimeoutSec = $TestTimeoutSec }
 if ($PSBoundParameters.ContainsKey('StopOnTestFailures')) { $loopArgs.StopOnTestFailures = $StopOnTestFailures }
 if ($Model) { $loopArgs.Model = $Model }
+if ($ArchitectReview) { $loopArgs.ArchitectReview = $true }
+if ($ReviewModel) { $loopArgs.ReviewModel = $ReviewModel }
+if ($PSBoundParameters.ContainsKey('ReviewMaxBudgetUsd')) { $loopArgs.ReviewMaxBudgetUsd = $ReviewMaxBudgetUsd }
 if ($PSBoundParameters.ContainsKey('FallbackModels')) { $loopArgs.FallbackModels = @($FallbackModels) }
 if ($McpConfig) { $loopArgs.McpConfig = (Resolve-Path $McpConfig -ErrorAction Stop).Path }
 & (Join-Path $PSScriptRoot 'Start-AgentLoop.ps1') @loopArgs

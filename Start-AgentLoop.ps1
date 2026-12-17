@@ -75,7 +75,13 @@ param(
     [ValidateRange(1, 86400)][int]$TestTimeoutSec = 600,
     # C2: with -UntilDone, stop as `blocked` at an item end once the test command has failed (non-zero exit, timeout
     # or launch error) after this many sessions in a row. 0 = off. Else stopOnTestFailures in .claude/agent-loop.json.
-    [ValidateRange(0, 100)][int]$StopOnTestFailures = 0
+    [ValidateRange(0, 100)][int]$StopOnTestFailures = 0,
+    # AR1: after each session, Invoke-ArchitectReview.ps1 checks the session's diff and handoff against ROADMAP.md
+    # (read-only: -ReviewModel with Read and Grep only, no hooks, no MCP), logs a `review` line and session.review,
+    # appends findings to .claude/state/architect-ledger.jsonl, and adds its brief to the next session's brief. Off by default.
+    [switch]$ArchitectReview,
+    [string]$ReviewModel = 'sonnet',
+    [double]$ReviewMaxBudgetUsd = 0.5
 )
 if ($SoftLimit -ge $HardLimit) { throw "-SoftLimit ($SoftLimit) must be below -HardLimit ($HardLimit)." }
 if ($BoundaryLimit -ge $SoftLimit) { throw "-BoundaryLimit ($BoundaryLimit) must be below -SoftLimit ($SoftLimit); 0 turns it off." }
@@ -420,7 +426,7 @@ function Get-RoadmapItem([string]$Path, [string]$Label) {
     return @()
 }
 
-function New-SessionBrief($Handoff, [int]$Session, [string]$SinceHead, [string]$RoadmapPath, [int]$MaxChars, $LastTests = $null, [int]$TestFailStreak = 0) {
+function New-SessionBrief($Handoff, [int]$Session, [string]$SinceHead, [string]$RoadmapPath, [int]$MaxChars, $LastTests = $null, [int]$TestFailStreak = 0, $LastReview = $null) {
     # Facts the agent would otherwise spend its first tool calls collecting. Appended to the system prompt,
     # so it sits after the cached prefix; capped at $MaxChars, the roadmap part is cut first.
     $nl = "`n"
@@ -484,6 +490,9 @@ function New-SessionBrief($Handoff, [int]$Session, [string]$SinceHead, [string]$
             [void]$sb.Append("The repo's tests failed after the previous session. Fix them, or record in the handoff why they fail, before starting new work.$nl")
         }
     }
+
+    # AR1: the Architect review of the previous session, also before the roadmap part (already capped by the reviewer)
+    if ($LastReview -and $LastReview.brief) { [void]$sb.Append($nl + $LastReview.brief.TrimEnd() + $nl) }
 
     $item = Get-RoadmapItem $RoadmapPath $Handoff.label
     if ($item.Count) {
@@ -613,6 +622,7 @@ Write-LoopLog 'loop-start' ([ordered]@{
         repair = -not $NoRepair
         testCommand = if ($TestCommand) { $TestCommand } else { $null }; testTimeoutSec = $TestTimeoutSec
         stopOnTestFailures = $StopOnTestFailures
+        architectReview = [bool]$ArchitectReview; reviewModel = if ($ArchitectReview) { $ReviewModel } else { $null }
     })
 $sessions = [System.Collections.Generic.List[object]]::new()
 $stopReason = 'max-sessions'
@@ -625,6 +635,7 @@ $prevBrief = Get-HandoffBrief $handoff
 $roadmapPath = if ([IO.Path]::IsPathRooted($RoadmapFile)) { $RoadmapFile } else { Join-Path $ProjectDir $RoadmapFile }
 $prevSessionHead = $null
 $prevTests = $null        # C2: the previous session's session.tests, for the next brief
+$prevReview = $null       # AR1: the previous session's Architect review, for the next brief
 $testFailStreak = 0       # C2: sessions in a row whose test run did not pass (a session without a run leaves it as is)
 $modelIdx = 0             # position in $modelChain; moves on after a usage limit
 
@@ -643,7 +654,7 @@ for ($n = 1; $n -le $MaxSessions; $n++) {
     $briefInfo = $null
     if (-not $NoBrief) {
         try {
-            $briefText = New-SessionBrief $prevBrief $n $prevSessionHead $roadmapPath $BriefMaxChars $prevTests $testFailStreak
+            $briefText = New-SessionBrief $prevBrief $n $prevSessionHead $roadmapPath $BriefMaxChars $prevTests $testFailStreak $prevReview
             $briefPath = Join-Path $runDir "$stamp-s$n-brief.md"
             $briefBytes = [Text.UTF8Encoding]::new($false).GetBytes($briefText)
             [IO.File]::WriteAllBytes($briefPath, $briefBytes)
@@ -659,6 +670,12 @@ for ($n = 1; $n -le $MaxSessions; $n++) {
         catch { Write-Warning "Session brief skipped: $($_.Exception.Message)" }
     }
     $prevSessionHead = $headBefore
+    # AR1: the handoff as this session found it, so the reviewer can compare what it was asked with what it did
+    $handoffBefore = ''
+    if ($ArchitectReview -and (Test-Path $handoff)) {
+        $handoffBefore = Join-Path $runDir "$stamp-s$n-handoff-before.md"
+        Copy-Item $handoff $handoffBefore
+    }
 
     $global:LASTEXITCODE = 0
     $started = Get-Date
@@ -774,6 +791,22 @@ for ($n = 1; $n -le $MaxSessions; $n++) {
     }
 
     $totalCost += [double]($result.total_cost_usd ?? 0)
+
+    # AR1: read-only Architect review of what this session changed. A failed review never fails the loop, and a
+    # session that failed or hit a usage limit is not reviewed.
+    $review = $null
+    if ($ArchitectReview -and $outcome -notin 'failed', 'rate-limited') {
+        Write-Host "  architect review ($ReviewModel)..." -ForegroundColor DarkGray
+        try {
+            $review = & (Join-Path $PSScriptRoot 'Invoke-ArchitectReview.ps1') -ProjectDir $ProjectDir -RunId $runId -Session $n `
+                -HeadBefore $(if ($headBefore) { $headBefore } else { 'HEAD' }) -SessionOutcome $outcome -RotateReason "$rotateReason" `
+                -HandoffPath $handoff -PreviousHandoffPath $handoffBefore -RoadmapPath $roadmapPath -Tests $tests -LogPath $LogPath `
+                -ClaudePath $ClaudePath -Model $ReviewModel -MaxBudgetUsd $ReviewMaxBudgetUsd
+            $totalCost += [double]($review.costUsd ?? 0)
+        }
+        catch { Write-Warning "Architect review skipped: $($_.Exception.Message)" }
+    }
+    $prevReview = $review
     $totalTokens += $tokens
 
     # Progress = a new top entry that moved the roadmap pointer or landed a commit
@@ -878,6 +911,9 @@ for ($n = 1; $n -le $MaxSessions; $n++) {
         startup      = $startup
         brief        = $briefInfo
         tests        = $tests
+        # AR1: the review's outcome; the full checks and findings are on the `review` line with the same runId and session
+        review       = if ($review) { [ordered]@{ verdict = $review.verdict; verdictSource = $review.verdictSource; counts = $review.counts
+                costUsd = $review.costUsd; brief = $review.briefPath; digest = $review.digest; error = $review.error } }
         testFailStreak = if ($tests) { $testFailStreak } else { $null }
     }
     Write-LoopLog 'session' $row
