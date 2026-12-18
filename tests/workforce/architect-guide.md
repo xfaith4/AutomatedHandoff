@@ -38,3 +38,20 @@ node tests/workforce/invoke-architect.mjs . C3 tests/workforce/c3.criteria.json 
 One print-mode turn runs from a temporary directory with tools and slash commands disabled and an empty strict MCP config. The CLI inherits the local environment and account settings. This is not an OS sandbox. The timeout targets the direct process, not descendants or local Git scans. There are no retries. See the [Claude CLI reference](https://code.claude.com/docs/en/cli-reference) for version and estimated budget behavior. The cost estimate can differ from actual billing and overshoot before enforcement. A failed call may still cost money. Check usage before retrying.
 
 A successful process returns estimatedUsd, budgetUsd and review. A blocked review preserves questions. A review-only simulation retains owner holds. Missing cost, excessive estimated cost, invalid JSON, stale briefs and unsuccessful calls exit nonzero. Verify on Windows with a small approved brief, confirm the reported cost and holds, and compare git status before and after. No launcher changes, PR creation or worker dispatch occur.
+
+## Inspect acceptance evidence offline
+
+Save the entire stdout from either the manual evaluation or the single CLI call as UTF-8 JSON. For example, append `> "$run/review.json"` to that invocation. A saved result from PR #10 works without another call. An unfinished exchange is different. The updated prompt changes the fingerprint, so finish it on the original commit or regenerate the brief and response together.
+
+```powershell
+$report = node tests/workforce/trace.mjs "$run/review.json" | ConvertFrom-Json
+$report.status
+$report.holds
+$report.gaps | Format-Table
+$report.rows | Format-List
+node --test tests/workforce/trace.test.mjs
+```
+
+The trace command reads a local file only. It accepts a completed review, not a raw model response. A blocked result keeps its questions. For a proposal, inspect each criterion against the named consumer, interface, synthetic input and expected result, adverse case and verification step. Multiple components may contribute separate rows. An orphaned criterion appears in gaps. Earlier responses can lack fixtures and consumer names.
+
+An evidence-gaps result identifies missing details or literal repetition of a criterion as its check. Owner-review means the structural checks found no gaps. Neither result approves work, verifies authenticity, refreshes the commit, executes checks or judges whether a proposed test is sufficient. Keep the original review and report local. Malformed input exits nonzero.
