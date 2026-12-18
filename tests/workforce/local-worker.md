@@ -110,3 +110,22 @@ A trusted local caller supplies the protected state directory and the latest rec
 Verify possession of replacement keys independently before rotating. Loss or compromise of the owner key requires out-of-band recovery. No automatic recovery or reactivation exists. The local-operation.lock file excludes overlapping signed runs and updates. A busy operation rejects the update. Retry only after checking whether the operation already finished. Cancellation never interrupts an active operation. Interrupted writes or stale locks require manual review. Preserve records and check process identity and the independent receipt before recovery.
 
 Protect the entire state directory and keep the newest receipt outside it. A local attacker able to roll back both the files and trusted receipt can restore earlier state. These controls cover the signed path only. They do not disable the independent manual adapter, remove operating system permissions or authorize remote intake.
+
+## LEW4 preparation · synthetic queue simulation
+
+Run from the repository root with Node 22+. No credentials, installation, approval files or network connection are needed.
+
+```powershell
+node --test tests/workforce/queue-simulation.test.mjs
+$queue = node tests/workforce/queue-simulation.mjs | ConvertFrom-Json
+$queue.counts
+$queue.items | Format-Table
+```
+
+The fixed example models a single simulated worker. Expect one owner-review, one expired, one completed and one duplicate ignored. The clock is synthetic. Online refers only to the simulated connection. These records are not evidence of live work.
+
+Replay accepts up to 10,000 ordered events and an explicit millisecond clock. Each event has a UUID eventId, at and type. Online and offline events describe the link. Request, claim, cancel and result events add the job UUID id. Requests add expiresAt (up to 15 minutes from at). Results add only status completed or failed. Unknown fields are rejected. Preserve the original event ID and timestamp on redelivery. Reusing an event ID with different content or delivering new events out of order fails the simulation.
+
+Queued jobs survive a disconnect until expiration. Once claimed, a disconnect, timeout or cancellation leaves the outcome uncertain. Route it to owner-review and never automatically repeat it. Late results cannot clear that hold. Conflicting terminal results require review. The summary exposes only synthetic identifiers, timing, counters and statuses.
+
+No GitHub polling, persistent ledger, identity verification, evidence publication, background service or execution occurs here. This is a standalone behavioral test. Keep live transport gated on Windows acceptance, protected keys, authenticated delivery, durable replay and owner-approved evidence release.
