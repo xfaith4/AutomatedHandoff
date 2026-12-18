@@ -47,3 +47,13 @@ The local result includes sorted names. Keep these private. The exclusive claim 
 Use only locally generated requests on trusted paths. This is not a sandbox or a durable authorization service. The PowerShell entry checks fixed drives and directory reparse points. Directory substitution during inspection is outside the pilot threat model. No background polling or automatic publication. Before remote use require independent local scope policy, authenticated issuers, trusted code, durable replay controls and explicit evidence release rules.
 
 Offline tests: `node --test tests/workforce/local-worker.test.mjs`. The real staging directory smoke test remains separate.
+
+## LEW3 · Offline authorization rehearsal
+
+Run `node --test tests/workforce/local-authorization.test.mjs` from the checkout root. The test creates short-lived Ed25519 keys in memory. No persistent keys, transport, directory operation or real approval is involved.
+
+The proposed trust policy is host-controlled. It binds one worker, scope and absolute local directory to two distinct trusted public keys. The issuer signs the fixed request tuple. After verifying that signature, the owner reviews the operation and local mapping independently. The second signature covers the issuer signature, request digest, key pair, worker, scope, root and status-only release rule. Expiry and cancellation are checked again. Never accept a policy, trusted keys or cancellation list from the request sender.
+
+A verified result still has dispatch disabled. The projection includes only protocol version, ID and status. The reconciliation helper evaluates supplied records in memory. Missing, conflicting or mismatched evidence requires owner review. No case permits automatic retry. Retain the original audit files.
+
+These functions are separate from the manual adapter. They do not authenticate existing audit files or prove who controls a key. Before remote intake, require protected enrollment, independent key custody and revocation, runtime host and directory checks, binding of the verified envelope to persistent claims and results, crash recovery, and independent release approval. Do not use the projection as proof of execution. LEW2 live acceptance is still required.
