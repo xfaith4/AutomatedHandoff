@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, readdirSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -11,6 +11,7 @@ import { prepare, recordDecision } from './approval.mjs'
 import { approvedPlan } from './approved-plan.mjs'
 
 const cli=fileURLToPath(new URL('./approved-plan.mjs',import.meta.url))
+import { rehearse } from './laboratory.mjs'
 import { readiness } from './readiness.mjs'
 function fixture(t,repeatObjective=false) {
   const root=mkdtempSync(join(tmpdir(),'approved plan '))
@@ -137,4 +138,59 @@ test('stale receipt cannot be used to build a summary',t=>{
   const {args,git}=fixture(t)
   git('commit','--allow-empty','-qm','new baseline')
   assert.throws(()=>readiness(...args,limits()),/Stale/)
+})
+
+test('rehearsal copies only approved blobs and cleans isolated state',async t=>{
+  const {args,git}=fixture(t)
+  const repo=args[0]
+  git('remote','add','origin','https://example.invalid/never-contact')
+  const original=join(repo,'src/history/dates.ts')
+  writeFileSync(original,'dirty canary')
+  writeFileSync(join(repo,'.env'),'private canary')
+  const before=git('status','--porcelain')
+  let captured
+  const summary=await rehearse(args,limits(),jobs=>{
+    captured=jobs
+    assert.equal(jobs.length,3)
+    for (const job of jobs) {
+      assert.deepEqual(readdirSync(job.workspace).sort(),['src','tests'])
+      assert.deepEqual(readdirSync(join(job.workspace,'src/history')),[job.id+'.ts'])
+      assert.equal(readFileSync(join(job.workspace,'src/history',job.id+'.ts'),'utf8'),'// fixture')
+      assert.equal(JSON.parse(readFileSync(join(job.state,'fixture.json'))).synthetic,true)
+      assert.equal(JSON.parse(readFileSync(join(job.state,'job.json'))).id,job.id)
+    }
+    writeFileSync(join(jobs[0].workspace,'src/history/dates.ts'),'local only')
+    writeFileSync(join(jobs[0].state,'marker'),'local only')
+    assert(!existsSync(join(jobs[1].state,'marker')))
+    assert.equal(readFileSync(original,'utf8'),'dirty canary')
+  })
+  assert(summary.cleaned)
+  assert.equal(summary.dispatchAllowed,false)
+  assert(captured.every(j=>!existsSync(j.workspace) && !existsSync(j.state)))
+  assert.equal(git('status','--porcelain'),before)
+  assert.equal(git('remote','get-url','origin').trim(),'https://example.invalid/never-contact')
+})
+test('cleanup on interrupted observation preserves sibling canary',async t=>{
+  const {args}=fixture(t)
+  const parent=join(args[4],'temp')
+  mkdirSync(parent)
+  writeFileSync(join(parent,'keep'),'canary')
+  await assert.rejects(rehearse(args,limits(),async()=>{throw Error('cancelled')},parent),/cancelled/)
+  assert.deepEqual(readdirSync(parent),['keep'])
+})
+test('reject internal temp, stale receipt and blocked plan before provisioning',async t=>{
+  const {args}=fixture(t)
+  const never=()=>assert.fail('unexpected provision')
+  await assert.rejects(rehearse(args,limits(),never,args[0]),/external/)
+  await assert.rejects(rehearse(args,{...limits(),maxSessions:1},never),/blocked/)
+  args[5]='wrong'
+  await assert.rejects(rehearse(args,limits(),never),/superseded/)
+})
+test('lab CLI outputs summary only',t=>{
+  const {args}=fixture(t)
+  const policy=join(args[4],'limits.json')
+  writeFileSync(policy,JSON.stringify(limits()))
+  const output=execFileSync(process.execPath,[fileURLToPath(new URL('laboratory.mjs',import.meta.url)),...args,policy],{encoding:'utf8'})
+  assert.equal(JSON.parse(output).jobs.length,3)
+  assert(!output.includes(args[0]))
 })

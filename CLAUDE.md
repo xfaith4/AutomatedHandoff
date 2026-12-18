@@ -118,3 +118,7 @@ To test loop behavior without a nested `claude -p`, pass `-ClaudePath` a stand-i
 ## Handoff for this repo
 
 `current-handoff.md` here is this repo's own run handoff, newest entry first. Read its top entry before you pick up work. Write new entries with `Add-RunHandoffEntry.ps1 -HandoffPath .\current-handoff.md`, and use a `ROADMAP.md` milestone ID (for example `A2`) as `-NextLabel`.
+
+## Disposable laboratory rehearsal
+
+See [WF5A rehearsal](tests/workforce/laboratory.md) for the local, no-dispatch exercise. Run `node --test tests/workforce/approved-plan.test.mjs` with disposable fixtures. Keep the experiment outside the installed runtime. Separate directories alone do not provide worker containment.
