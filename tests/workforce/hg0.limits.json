@@ -1,0 +1,20 @@
+{
+  "project": "archive-lab",
+  "workers": 2,
+  "maxUsdCents": 1000,
+  "maxSessions": 5,
+  "allocations": {
+    "dates": {
+      "usdCents": 300,
+      "sessions": 2
+    },
+    "evidence": {
+      "usdCents": 300,
+      "sessions": 2
+    },
+    "resolver": {
+      "usdCents": 400,
+      "sessions": 1
+    }
+  }
+}

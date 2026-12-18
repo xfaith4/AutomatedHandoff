@@ -25,6 +25,10 @@ Both `Microsoft.VSCode_profile.ps1` and `Microsoft.PowerShell_profile.ps1` under
 
 Ben has to run the install and the live checks himself. This session's auto-mode classifier blocks starting a nested headless `claude -p` and writing to the profile.
 
+## Workforce planning experiment
+
+See [readiness](tests/workforce/readiness.md). Keep the local snapshot independent of terminal formatting. Preserve versioned fields, stable identifiers and unknown cost values. Exit 2 reports a blocked plan. No result grants execution. Run `node --test tests/workforce/approved-plan.test.mjs` for the disposable Git scenarios. These experiments stay outside the installed runtime.
+
 ## Verification
 
 With no test suite, the check is a parse with zero errors, plus a live run when behavior changes:
