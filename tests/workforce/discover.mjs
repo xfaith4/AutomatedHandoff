@@ -3,7 +3,7 @@ import { posix } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 // Read object data only. Never run builds, filters or discovered commands.
-export function discover(cwd, revision = 'HEAD') {
+export function discover(cwd, revision = 'HEAD', onSource) {
   if (revision !== 'HEAD' && !/^[a-f0-9]{40}$/.test(revision)) throw Error('Expected HEAD or full SHA')
   const env = Object.fromEntries(Object.entries(process.env).filter(([k])=>!/^GIT_/i.test(k)))
   const git = (...args) => execFileSync('git',['--no-replace-objects','--no-lazy-fetch',...args],
@@ -35,6 +35,7 @@ export function discover(cwd, revision = 'HEAD') {
       } catch { findings.push({file,reason:'invalid manifest'}) }
       continue
     }
+    onSource?.(file,source)
     const ps = /\.ps(m)?1$/i.test(file)
     for (const [index,line] of source.split(/\r?\n/).entries()) {
       const at = {file,line:index+1}
