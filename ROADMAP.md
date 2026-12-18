@@ -79,6 +79,8 @@ AUTHORING RULES (not rendered as a section; parsers and agents should still read
 
 ## 1. Product Intent
 
+The [workforce plan](docs/workforce/README.md) extends the serial loop with optional delegation. The first decision point is a reviewable plan at 0.9. Keep Start-Agent usable independently throughout. Release test scripts listed for 0.6 onward are deliverables of those releases.
+
 AutomatedHandoff is the context-rotation loop (`Start-Agent`, `Start-AgentLoop.ps1`) plus the `context-guard.ps1` hook. Together they run `claude -p /handoff` headless against any of Ben's repositories. When context passes a limit, or an item closes well into the budget, the session writes a handoff and stops, and a fresh session picks up from it.
 
 The aim is many unattended sessions in a row with three properties:
@@ -124,6 +126,16 @@ As of 2026-12-03:
 | 0.3     | active  | Tests run between sessions; cheaper model for repair sessions      | ready (C3 next)                   |
 | 0.4     | planned | Handoff snapshot (review.md) and a commit per item                 | planned (D1, D2 approved)         |
 | 0.5     | planned | Read-only Architect review between sessions                        | planned (AR1 built 2026-12-16)    |
+| 0.6 | planned | Repository discovery | planned |
+| 0.7 | planned | Roadmap analysis | planned |
+| 0.8 | planned | Engineering blueprints | planned |
+| 0.9 | planned | Foreman and dry runs | planned |
+| 0.10 | planned | Laboratory isolation | planned |
+| 0.11 | planned | Concurrent preparation | planned |
+| 0.12 | planned | Isolated implementation | planned |
+| 0.13 | planned | Single integration owner | planned |
+| 0.14 | planned | Delegation reporting | planned |
+| 1.0 | planned | Cross-project validation | planned |
 
 _Exactly one row above should show `active`. If a second release needs to become active, close out or explicitly re-status the first one in the same edit._
 
@@ -247,6 +259,286 @@ _Exactly one row above should show `active`. If a second release needs to become
 #### Validation plan
 
 - Run both test scripts and confirm exit code 0; run the parse check from `CLAUDE.md`.
+
+---
+
+## Release 0.6 — Repository discovery
+
+> Status: planned
+
+#### Product outcomes
+
+Inventory a pinned commit without target writes.
+
+#### Engineering milestones
+
+- [ ] [[WF1A]] Capture tracked components, imports, ownership hints and test commands with source locations (depends: AR4)
+- [ ] [[WF1B]] Merge optional project policies with conservative defaults and report ambiguous or missing evidence (depends: WF1A)
+
+#### Acceptance criteria
+
+- Two scans of the same clean fixture agree. Unknown build commands remain unexecuted.
+
+#### Out of scope
+
+Executing discovered scripts.
+
+#### Validation plan
+
+- Compare a PowerShell repo and a web fixture, including dirty files and a secret canary. Add the cases to the release test script and record stand-in and live evidence separately.
+  `check: pwsh -File ./tests/workforce/Release-0.6.Tests.ps1`
+
+---
+
+## Release 0.7 — Roadmap analysis
+
+> Status: planned
+
+#### Product outcomes
+
+Explain which outcomes can be prepared next.
+
+#### Engineering milestones
+
+- [ ] [[WF2A]] Parse stable IDs, release gates, owner holds and dependencies into a graph (depends: WF1B)
+- [ ] [[WF2B]] Report ready, blocked and serial candidates with evidence for each decision (depends: WF2A)
+
+#### Acceptance criteria
+
+- No blocked item becomes eligible. Unknown IDs and cycles produce actionable diagnostics.
+
+#### Out of scope
+
+Changing project priorities.
+
+#### Validation plan
+
+- Replay duplicate, missing, cyclic and valid dependency fixtures in different orders. Add the cases to the release test script and record stand-in and live evidence separately.
+  `check: pwsh -File ./tests/workforce/Release-0.7.Tests.ps1`
+
+---
+
+## Release 0.8 — Engineering blueprints
+
+> Status: planned
+
+#### Product outcomes
+
+Define isolation before allocating workers.
+
+#### Engineering milestones
+
+- [ ] [[WF3A]] Map each acceptance criterion to an interface, fixture, consumer and verification step (depends: WF2B)
+- [ ] [[WF3B]] Version the contract and record shared files, extraction needs and owner decisions (depends: WF3A)
+
+#### Acceptance criteria
+
+- Every criterion has a check. An unresolved shared interface prevents dispatch.
+
+#### Out of scope
+
+Editing application modules.
+
+#### Validation plan
+
+- Review the three cases in docs/workforce/pilot.md and invalidate a changed contract. Add the cases to the release test script and record stand-in and live evidence separately.
+  `check: pwsh -File ./tests/workforce/Release-0.8.Tests.ps1`
+
+---
+
+## Release 0.9 — Foreman and dry runs
+
+> Status: planned
+
+#### Product outcomes
+
+Review a complete plan without launching workers.
+
+#### Engineering milestones
+
+- [ ] [[WF4A]] Generate bounded assignments and integration order from the approved blueprint (depends: WF3B)
+- [ ] [[WF4B]] Validate paths, dependency closure, budget and independent checks before emitting waves (depends: WF4A)
+
+#### Acceptance criteria
+
+- The HG0 example yields two independent workers. A coupled change stays serial.
+
+#### Out of scope
+
+Worker execution.
+
+#### Validation plan
+
+- Run the simulation cases under tests/workforce and inspect target status before and after. Add the cases to the release test script and record stand-in and live evidence separately.
+  `check: pwsh -File ./tests/workforce/Release-0.9.Tests.ps1`
+
+---
+
+## Release 0.10 — Laboratory isolation
+
+> Status: planned
+
+#### Product outcomes
+
+Keep experiments outside delivery environments.
+
+#### Engineering milestones
+
+- [ ] [[WF5A]] Provision disposable workspaces from a pinned SHA with separate state and synthetic data (depends: WF4B)
+- [ ] [[WF5B]] Enforce credential, remote, filesystem and network boundaries before any agent starts (depends: WF5A)
+
+#### Acceptance criteria
+
+- Denied writes and deployment attempts leave the parent checkout and UAT untouched.
+
+#### Out of scope
+
+Live deployment.
+
+#### Validation plan
+
+- Exercise cancellation, stale leases and cleanup with canary paths and fake remotes. Add the cases to the release test script and record stand-in and live evidence separately.
+  `check: pwsh -File ./tests/workforce/Release-0.10.Tests.ps1`
+
+---
+
+## Release 0.11 — Concurrent preparation
+
+> Status: planned
+
+#### Product outcomes
+
+Prepare evidence with bounded parallel sessions.
+
+#### Engineering milestones
+
+- [ ] [[WF6A]] Add an opt-in PowerShell entry point with per-job handoffs, logs and context rotation (depends: WF5B)
+- [ ] [[WF6B]] Reserve aggregate cost and session capacity atomically and collect reports and fixtures (depends: WF6A)
+
+#### Acceptance criteria
+
+- Two stand-ins overlap without sharing state. Restart skips accepted work and honors caps.
+
+#### Out of scope
+
+Application edits.
+
+#### Validation plan
+
+- Simulate rate limits, crashes, exhausted budget and duplicate results. Add the cases to the release test script and record stand-in and live evidence separately.
+  `check: pwsh -File ./tests/workforce/Release-0.11.Tests.ps1`
+
+---
+
+## Release 0.12 — Isolated implementation
+
+> Status: planned
+
+#### Product outcomes
+
+Produce independently verifiable local patches.
+
+#### Engineering milestones
+
+- [ ] [[WF7A]] Dispatch only eligible assignments and bind results to input and contract hashes (depends: WF6B)
+- [ ] [[WF7B]] Check actual changes and rerun package tests in a clean workspace before acceptance (depends: WF7A)
+
+#### Acceptance criteria
+
+- Reject stale results, untracked extras and scope escapes. No worker publishes a branch.
+
+#### Out of scope
+
+Shared wiring by workers.
+
+#### Validation plan
+
+- Inject sibling edits, renames, link escapes and a false passing report. Add the cases to the release test script and record stand-in and live evidence separately.
+  `check: pwsh -File ./tests/workforce/Release-0.12.Tests.ps1`
+
+---
+
+## Release 0.13 — Single integration owner
+
+> Status: planned
+
+#### Product outcomes
+
+Deliver one reviewable change per outcome.
+
+#### Engineering milestones
+
+- [ ] [[WF8A]] Apply accepted patches in dependency order and reserve shared files for the integrator (depends: WF7B)
+- [ ] [[WF8B]] Run combined checks and prepare a single review diff with provenance and rollback instructions (depends: WF8A)
+
+#### Acceptance criteria
+
+- A semantic conflict blocks delivery even when patches apply cleanly.
+
+#### Out of scope
+
+Automatic merge or UAT approval.
+
+#### Validation plan
+
+- Rehearse failed integration, baseline drift and clean replay from accepted artifacts. Add the cases to the release test script and record stand-in and live evidence separately.
+  `check: pwsh -File ./tests/workforce/Release-0.13.Tests.ps1`
+
+---
+
+## Release 0.14 — Delegation reporting
+
+> Status: planned
+
+#### Product outcomes
+
+Identify whether concurrency earns its cost.
+
+#### Engineering milestones
+
+- [ ] [[WF9A]] Join package events to existing JSONL run IDs and render an HTML timeline (depends: WF8B)
+- [ ] [[WF9B]] Compare paired serial and parallel runs including retries, review and discarded work (depends: WF9A)
+
+#### Acceptance criteria
+
+- Totals reconcile with the ledger and missing measurements remain unknown.
+
+#### Out of scope
+
+Automatic worker tuning.
+
+#### Validation plan
+
+- Replay a failed worker and duplicate events. Check elapsed time against overlapping intervals. Add the cases to the release test script and record stand-in and live evidence separately.
+  `check: pwsh -File ./tests/workforce/Release-0.14.Tests.ps1`
+
+---
+
+## Release 1.0 — Cross-project validation
+
+> Status: planned
+
+#### Product outcomes
+
+Demonstrate portability and preserve serial operation.
+
+#### Engineering milestones
+
+- [ ] [[WF10A]] Run matched trials in the archive lab and an unrelated PowerShell project (depends: WF9B)
+- [ ] [[WF10B]] Document onboarding, opt-out, recovery, provider limitations and measured results (depends: WF10A)
+
+#### Acceptance criteria
+
+- Both projects pass existing checks without engine edits. Owner reviews live evidence.
+
+#### Out of scope
+
+Mandatory parallel execution.
+
+#### Validation plan
+
+- Repeat the pilot and legacy launcher smoke tests. Publish a go or hold decision per project. Add the cases to the release test script and record stand-in and live evidence separately.
+  `check: pwsh -File ./tests/workforce/Release-1.0.Tests.ps1`
 
 ---
 
