@@ -1,0 +1,89 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { brief, evaluate } from './architect.mjs'
+import { draft } from './draft.mjs'
+import { prepare, recordDecision } from './approval.mjs'
+import { approvedPlan } from './approved-plan.mjs'
+
+const cli=fileURLToPath(new URL('./approved-plan.mjs',import.meta.url))
+function fixture(t) {
+  const root=mkdtempSync(join(tmpdir(),'approved plan '))
+  t.after(()=>rmSync(root,{recursive:true,force:true}))
+  const repo=join(root,'target'), history=join(root,'history')
+  mkdirSync(history)
+  mkdirSync(join(repo,'src/history'),{recursive:true})
+  mkdirSync(join(repo,'tests'))
+  const git=(...args)=>execFileSync('git',['-c','user.name=Test','-c','user.email=test@example.org',
+    '-c','commit.gpgSign=false','-c','core.hooksPath='+join(root,'no-hooks'),...args],
+    {cwd:repo,encoding:'utf8',env:Object.fromEntries(Object.entries(process.env).filter(([k])=>!/^GIT_/i.test(k)))})
+  const b=JSON.parse(readFileSync(new URL('./blueprint.json',import.meta.url)))
+  const files=b.components.flatMap(c=>c.files)
+  for (const file of files) writeFileSync(join(repo,file),'// fixture')
+  writeFileSync(join(repo,'ROADMAP.md'),'## Release 1\n> Status: active\n- [ ] [[HG0]] Edit '+files.join(' '))
+  git('init','-q')
+  git('add','.')
+  git('commit','-qm','fixture')
+  const criteria={A1:'Intervals',A2:'Evidence',A3:'Resolution'}
+  const req=brief(draft(repo,'HG0'),criteria)
+  const report=evaluate(req,{status:'proposed',fingerprint:req.fingerprint,contract:b.contract,
+    rationale:'Two independent evaluators',integration:b.integration,
+    components:b.components.map((c,i)=>({...c,interface:c.behavior,failureCase:'Missing evidence',
+      consumer:i===2?'Atlas':'resolver',fixtures:{['A'+(i+1)]:['partial interval','missing district','empty input'][i]}}))})
+  const template=prepare(report,req)
+  const decision=structuredClone(template)
+  decision.owner='Fixture'
+  decision.extractionDecision='No extraction'
+  for (const d of decision.decisions) d.resolution='Synthetic case reviewed'
+  const receipt=recordDecision(history,template,decision,'first')
+  const args=[repo,'HG0',join(root,'criteria.json'),join(root,'review.json'),history,receipt.hash]
+  writeFileSync(args[2],JSON.stringify(criteria))
+  writeFileSync(args[3],JSON.stringify({review:report}))
+  return {args,git,template,decision,report}
+}
+
+test('CLI produces bounded assignments without modifying checkout or review',t=>{
+  const {args,git}=fixture(t)
+  const before=readFileSync(args[3],'utf8')
+  const output=JSON.parse(execFileSync(process.execPath,[cli,...args],{encoding:'utf8'}))
+  assert.deepEqual(output.waves,[['dates','evidence'],['resolver']])
+  assert.equal(output.mode,'planning-only')
+  assert.equal(output.assignments[0].approval.hash,args[5])
+  assert.equal(output.assignments[0].acceptance[0].fixture,'partial interval')
+  assert.deepEqual(output.assignments[2].dependsOn,['dates','evidence'])
+  assert.equal(output.assignments[2].wave,2)
+  assert.equal(approvedPlan(...args,1).strategy,'serial')
+  assert.equal(git('status','--porcelain'),'')
+  assert.equal(readFileSync(args[3],'utf8'),before)
+})
+test('superseded receipt emits no plan',t=>{
+  const {args,template,decision}=fixture(t)
+  const next=recordDecision(args[4],template,decision,args[5])
+  const failed=spawnSync(process.execPath,[cli,...args],{encoding:'utf8'})
+  assert.equal(failed.status,1)
+  assert.equal(failed.stdout,'')
+  assert.match(failed.stderr,/superseded/)
+  args[5]=next.hash
+  assert.equal(approvedPlan(...args).approval.version,2)
+})
+test('changed baseline invalidates plan',t=>{
+  const {args,git}=fixture(t)
+  git('commit','--allow-empty','-qm','new HEAD')
+  assert.throws(()=>approvedPlan(...args),/Stale/)
+})
+test('changed review invalidates approval',t=>{
+  const {args,report}=fixture(t)
+  report.blueprint.components[0].interface='Changed'
+  writeFileSync(args[3],JSON.stringify(report))
+  assert.throws(()=>approvedPlan(...args),/stale/)
+})
+test('invalid worker cap and internal history fail closed',t=>{
+  const {args}=fixture(t)
+  assert.throws(()=>approvedPlan(...args,0),/limit/)
+  args[4]=args[0]
+  assert.throws(()=>approvedPlan(...args),/external/)
+})
