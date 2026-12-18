@@ -84,3 +84,13 @@ node $tool verify $state $saved.receipt
 ```
 
 Verification uses the saved public keys and original receipt. It does not reread key files, check revocation or prove possession of a private key. A hostname and UUID are labels, not hardware attestation. The local receipt is a change detector. Missing or damaged state requires owner investigation. Never overwrite the existing record or use the preview digest as a signature. The policy remains disabled. Key rotation, authenticated host identity, independent key custody, runtime binding and remote intake are still outstanding.
+
+## LEW3 · Signed one-request integration rehearsal
+
+Run `node --test tests/workforce/local-handoff.test.mjs` in a trusted checkout. The fixture creates disposable directories, public enrollment records and two temporary in-memory key pairs. It needs no account, service or permanent keys. The only operation is listing immediate directory names in the synthetic target. The test removes its temporary tree afterward.
+
+The local-handoff module has no CLI or transport. For a trusted local caller, previewOnce verifies the independently pinned receipt, host, logical scope and issuer signature. Review the resolved root and request before signing. The local-once approval binds the enrollment receipt, worker UUID, exact request preview and verified issuer context. runOnce repeats verification, requires the distinct owner's one-request signature and uses the enrollment directory for the exclusive claim. Reuse the same protected state. The ordinary rehearsal signature cannot authorize this path.
+
+The local-once path is separate from standing authorization. It allows exactly the individually signed operation while the persisted policy remains disabled for unattended activity. It is not a global revocation mechanism. No real credentials or signing workflow are supplied. An audit digest links the claim and terminal record. Mismatches require review. A digest is not a signed receipt. Protect the audit directory and do not treat local files as independent proof. Only version, request ID and status leave the function on success.
+
+Keep this offline. The existing manual adapter remains separate. Before remote use, address persistent cancellation, rotation, protected signing, Windows path and ACL validation, crash recovery, authenticated evidence and the pending Windows acceptance test.

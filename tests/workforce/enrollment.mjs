@@ -50,21 +50,23 @@ function candidate(state,root,scope,issuerPem,ownerPem) {
   return {policy,summary}
 }
 
+export function verifiedRecord(state,receipt) {
+  const file=join(directory(state),'enrollment.json')
+  const record=JSON.parse(bounded(file,8192))
+  check(digest(record)===receipt,'Enrollment receipt mismatch')
+  const p=record.policy
+  const rebuilt=candidate(state,p.root,p.scope,p.issuerKey,p.ownerKey)
+  check(digest(rebuilt.policy)===digest(p) && rebuilt.summary.previewDigest===record.previewDigest,
+    'Enrollment no longer matches host or policy')
+  return {record,summary:{...rebuilt.summary,workerId:record.workerId,receipt}}
+}
+
 export function enrollment(action,...args) {
   const [state,root,scope,issuer,owner,approval]=args
   const counts=new Map([['preview',5],['save',6],['verify',2]])
   check(counts.get(action)===args.length && counts.has(action),'See local-worker.md for enrollment arguments')
   const file=join(directory(state),'enrollment.json')
-  if (action==='verify') {
-    const receipt=args[1]
-    const record=JSON.parse(bounded(file,8192))
-    check(digest(record)===receipt,'Enrollment receipt mismatch')
-    const p=record.policy
-    const rebuilt=candidate(state,p.root,p.scope,p.issuerKey,p.ownerKey)
-    check(digest(rebuilt.policy)===digest(p) && rebuilt.summary.previewDigest===record.previewDigest,
-      'Enrollment no longer matches host or policy')
-    return {...rebuilt.summary,workerId:record.workerId,receipt}
-  }
+  if (action==='verify') return verifiedRecord(state,args[1]).summary
   const {policy,summary}=candidate(state,root,scope,bounded(issuer,1024),bounded(owner,1024))
   if (action==='preview') return summary
   check(approval===summary.previewDigest,'Preview changed')
