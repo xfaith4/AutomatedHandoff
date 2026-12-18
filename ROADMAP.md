@@ -650,6 +650,18 @@ Live result: A1 with the brief reached its first edit at call 20 with 84,905 con
 
 ## 7. Cross-Cutting Engineering Work
 
+### Local Execution Worker · parallel workstream
+
+Keep the deterministic [local adapter](tests/workforce/local-worker.md) in AutomatedHandoff. The foreman owns intent, the owner controls capabilities and evidence release, and the worker returns bounded facts. Existing release order and HV3 remain unchanged. Never treat a PR, issue comment or queue entry as execution authority.
+
+- [ ] [[LEW1]] Define versioned request/result envelopes with worker, operation, scope, expiry, unique ID and evidence digest. Verify rejection of unsupported operations and changed inputs.
+      `check: node --test tests/workforce/local-worker.test.mjs`
+- [ ] [[LEW2]] Validate the manual read-only PowerShell adapter on TheShire, including replay, expiry, path changes, links and separate audit writes. (depends: LEW1)
+- [ ] [[LEW3]] Gate remote intake on owner-managed root aliases, authenticated issuers, separate approval, persistent atomic claims, cancellation, redaction and audit recovery. Test forged and stale work before enabling transport. (depends: LEW2)
+- [ ] [[LEW4]] Prototype a private GitHub transport with synthetic requests and metadata-only results. Review permissions, duplicate delivery, offline recovery and revocation. No repository-provided commands. (depends: LEW3)
+- [ ] [[LEW5]] Bind integration checks to approved commit, plan and isolated Hyper-V guest. Return bounded evidence for independent review. Never run proposed code on the host. (depends: LEW4, WF5B)
+- [ ] [[LEW6]] Register additional hosts by stable identity, capabilities and expiration. Verify mismatched hosts, retired keys and unavailable workers fail closed. (depends: LEW5)
+
 ### Mobile readiness across releases
 
 Keep the [local readiness snapshot](tests/workforce/readiness.md) independent of PowerShell rendering. The following requirements apply within the existing release sequence. Preserve the serial launcher and owner UAT gates.
