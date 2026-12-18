@@ -111,7 +111,7 @@ As of 2026-12-03:
 - **Not verified live:** everything from release 0.2 onward (X4), test commands and `-StopOnTestFailures` (X6), and an end-to-end until-done run on a real roadmap (X6).
 - **Known gaps:** the lint checks the handoff's shape, not its truth, so only `-TestCommand` checks claims. The report doesn't show `testFailStreak` (X5). The 100k `-BoundaryLimit` default is untuned.
 - **Next:** C3 (`-RepairModel`), which closes release 0.3.
-- **Built ahead of its release (2026-12-16, approved by Ben):** AR1, the opt-in `-ArchitectReview` step of release 0.5. Verified by stand-in only: 11 reviewer scenarios plus `review-on` and `review-off`, each run on its own. The full `tests/Test-AgentLoop.ps1` suite has not been re-run since.
+- **Built ahead of its release (2026-12-16, approved by Ben):** AR1, the opt-in `-ArchitectReview` step of release 0.5. Verified by stand-in: 11 reviewer scenarios and the full `tests/Test-AgentLoop.ps1` suite pass (2026-12-17); merged in PR 1. Not verified live (AR4).
 
 ---
 
@@ -123,7 +123,7 @@ As of 2026-12-03:
 | 0.2     | done    | Handoff quality checks and rotation when an item finishes          | done 2026-11-30 (Section 6)       |
 | 0.3     | active  | Tests run between sessions; cheaper model for repair sessions      | ready (C3 next)                   |
 | 0.4     | planned | Handoff snapshot (review.md) and a commit per item                 | planned (D1, D2 approved)         |
-| 0.5     | planned | Read-only Architect review between sessions                        | planned (AR1 built 2026-12-16)    |
+| 0.5     | planned | Read-only Architect review between sessions                        | planned (AR1 done 2026-12-17)     |
 
 _Exactly one row above should show `active`. If a second release needs to become active, close out or explicitly re-status the first one in the same edit._
 
@@ -227,7 +227,7 @@ _Exactly one row above should show `active`. If a second release needs to become
 
 #### Engineering milestones
 
-- [ ] [[AR1]] `Invoke-ArchitectReview.ps1` (9 deterministic checks, then one Sonnet `claude -p --json-schema` call with Read and Grep only), wired into `Start-AgentLoop.ps1` behind `-ArchitectReview`: logs a `review` line and `session.review`, appends `.claude/state/architect-ledger.jsonl`, and feeds the next brief. Output contract `architect_review.v1` (findings validate as `review_findings.v1`). (depends: C1) *(built 2026-12-16; `tests/Test-ArchitectReview.ps1` 11/11 and the `review-on`/`review-off` scenarios pass; awaiting a full `tests/Test-AgentLoop.ps1` run)*
+- [x] [[AR1]] `Invoke-ArchitectReview.ps1` (9 deterministic checks, then one Sonnet `claude -p --json-schema` call with Read and Grep only), wired into `Start-AgentLoop.ps1` behind `-ArchitectReview`: logs a `review` line and `session.review`, appends `.claude/state/architect-ledger.jsonl`, and feeds the next brief. Output contract `architect_review.v1` (findings validate as `review_findings.v1`). (depends: C1) *(completed: 2026-12-17; `tests/Test-ArchitectReview.ps1` 11/11, full `tests/Test-AgentLoop.ps1` passed on Windows (Ben), merged in PR 1)*
       `check: pwsh -NoProfile -File tests/Test-ArchitectReview.ps1; pwsh -NoProfile -File tests/Test-AgentLoop.ps1`
 - [ ] [[AR2]] `AgentLoopReport.html` renders `session.review` (verdict, counts, findings) and the run's review findings by code. (depends: AR1)
       `check: pwsh -NoProfile -File tests/Test-AgentLoop.ps1`
