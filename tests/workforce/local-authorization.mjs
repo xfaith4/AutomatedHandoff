@@ -31,9 +31,15 @@ export function issuerBytes(r) {
 }
 
 export function ownerBytes(policy,envelope,host,now=Date.now()) {
+  requireThat(policy.enabled===true,'Disabled or wrong host')
+  return verifiedIssuerContext(policy,envelope,host,now)
+}
+
+// Pure issuer verification. This does not authorize an operation.
+export function verifiedIssuerContext(policy,envelope,host,now=Date.now()) {
   exact(policy,['version','worker','scope','root','issuerKey','ownerKey','enabled','cancelled'])
   exact(envelope,['request','signature'])
-  requireThat(policy.version===1 && policy.enabled===true && typeof policy.worker==='string' &&
+  requireThat(policy.version===1 && typeof policy.worker==='string' &&
     policy.worker.toLowerCase()===host.toLowerCase(),'Disabled or wrong host')
   const r=envelope.request
   validate(r,host,policy.scope,now)
@@ -73,6 +79,11 @@ export function reconcile(authorization,claim,result,failure) {
   if (!claim || claim.id!==id || !Number.isSafeInteger(claim.started) ||
       !/^[a-f0-9]{64}$/.test(claim.digest) || Boolean(result)===Boolean(failure)) return hold
   const end=result || failure
+  if (claim.authorizationDigest!==undefined || end.authorizationDigest!==undefined) {
+    if (!/^[a-f0-9]{64}$/.test(claim.authorizationDigest) ||
+        claim.authorizationDigest!==end.authorizationDigest ||
+        claim.authorizationDigest!==authorization.authorizationDigest) return hold
+  }
   if (!Number.isSafeInteger(end.finished) || end.finished<claim.started ||
       end.status!==(result?'completed':'failed')) return hold
   if (result && ['digest','scope','worker','operation'].some(key=>result[key]!==claim[key])) return hold

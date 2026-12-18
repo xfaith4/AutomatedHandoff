@@ -50,13 +50,14 @@ export function inspect(raw,worker,scope,path) {
   return {request:r,root,digest}
 }
 
-export function execute(raw,worker,scope,path,state,approval) {
+export function execute(raw,worker,scope,path,state,approval,authorizationDigest) {
   const {request:r,root,digest}=inspect(raw,worker,scope,path)
   check(approval===digest,'Preview digest mismatch')
   const audit=localDirectory(state)
   const rel=relative(root,audit)
   check(isAbsolute(rel) || /^\.\.([\\/]|$)/.test(rel),'Audit directory must be outside target')
-  const save=(suffix,data)=>writeFileSync(join(audit,r.id+suffix),JSON.stringify(data)+'\n',{flag:'wx',mode:0o600})
+  if (authorizationDigest!==undefined) check(/^[a-f0-9]{64}$/.test(authorizationDigest),'Invalid authorization digest')
+  const save=(suffix,data)=>writeFileSync(join(audit,r.id+suffix),JSON.stringify({...data,authorizationDigest})+'\n',{flag:'wx',mode:0o600})
   save('.claim.json',{id:r.id,digest,worker,scope,operation,started:Date.now()})
   const names=[]
   try {
