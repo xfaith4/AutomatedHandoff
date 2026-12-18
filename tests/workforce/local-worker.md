@@ -153,3 +153,21 @@ Start creates a new directory and saves the first four events. Recover records t
 Keep the latest receipt independently if closing PowerShell. Each numbered batch references the preceding digest. A flushed temporary file is published by hard link without overwriting an existing batch. Partial pending files are ignored and left intact. Missing or damaged records, stale receipts and unsupported hard links stop progression. If a process dies after publication but before returning a receipt, preserve the directory for inspection and use a new directory for another rehearsal. Do not promote a pending file. Hashes do not authenticate authors or prevent rollback of both journal and receipt. This fixture does not guarantee power-loss durability.
 
 Only the fixed simulation can be replayed. No transport, GitHub credentials, remote execution, automatic retry or live worker state is involved.
+
+## LEW4 · Public synthetic delivery rehearsal
+
+AutomatedHandoff is public. This repository carries only a fixed synthetic test vector. Never commit worker requests, host identities, receipts, credentials, real results or local paths here. Private transport remains unimplemented.
+
+After reviewing and updating a trusted checkout containing this change, run from its root:
+
+```powershell
+node --test tests/workforce/transport.test.mjs
+$commit = git rev-parse --verify HEAD
+node tests/workforce/transport.mjs . $commit
+```
+
+Use the full reviewed commit SHA. The command reads one tracked Git blob from the local object store, with lazy fetching and object replacement disabled. It does not fetch, poll GitHub, listen, publish, execute project commands or read the working copy of the fixture. Run only trusted versions of the script and its simulation dependency. A SHA identifies content but cannot establish trust by itself.
+
+Only the exact built-in synthetic scenario encoded as LF JSON is accepted. The output identifies commit and blob and includes one duplicate, one expired job, one owner-review and one completion. It grants no execution rights. A missing or altered fixture fails without displaying its content.
+
+Before a private pilot, select a separately permissioned private transport location, confirm visibility and access, and resolve outstanding Windows acceptance, key custody, replay and evidence-release requirements. Keep synthetic messages disconnected from execution.
