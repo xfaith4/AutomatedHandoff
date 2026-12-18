@@ -484,7 +484,49 @@ $scenarios = [ordered]@{
         }
     }
     # testCommand / testTimeoutSec from .claude/agent-loop.json; no failure-looking line, so the last lines are kept
-    'tests-config'      = @{ args = @{}
+    'tests-config-default' = @{ args = @{}
+        setup = { param($dir)
+            New-Item -ItemType Directory -Force (Join-Path $dir '.claude') | Out-Null
+            Set-Content (Join-Path $dir '.claude/agent-loop.json') '{ "allowRepoTestCommand": true, "testCommand": "Set-Content -LiteralPath repo-test.marker -Value ran", "testTimeoutSec": 30 }' }
+        steps = @(@{ label = 'A1' }); stop = 'finished'; sessions = 1
+        check = {
+            param($lines, $dir)
+            $start = $lines | Where-Object type -eq 'loop-start' | Select-Object -First 1
+            $t = ($lines | Where-Object type -eq 'session' | Select-Object -First 1).tests
+            if (Test-Path -LiteralPath (Join-Path $dir 'repo-test.marker')) { 'unexpected repository command' }
+            if ($start.testTimeoutSec -ne 30) { 'timeout setting lost' }
+            if ($null -ne $start.testCommand -or $null -ne $t) { 'expected no test command' }
+        }
+    }
+    'tests-config-empty' = @{ args = @{ AllowRepoTestCommand = $true; TestCommand = '' }
+        setup = { param($dir)
+            New-Item -ItemType Directory -Force (Join-Path $dir '.claude') | Out-Null
+            Set-Content (Join-Path $dir '.claude/agent-loop.json') '{ "allowRepoTestCommand": true, "testCommand": "Set-Content -LiteralPath repo-test.marker -Value ran", "testTimeoutSec": 30 }' }
+        steps = @(@{ label = 'A1' }); stop = 'finished'; sessions = 1
+        check = {
+            param($lines, $dir)
+            $start = $lines | Where-Object type -eq 'loop-start' | Select-Object -First 1
+            $t = ($lines | Where-Object type -eq 'session' | Select-Object -First 1).tests
+            if (Test-Path -LiteralPath (Join-Path $dir 'repo-test.marker')) { 'unexpected repository command' }
+            if ($start.testTimeoutSec -ne 30) { 'timeout setting lost' }
+            if ($null -ne $start.testCommand -or $null -ne $t) { 'expected no test command' }
+        }
+    }
+    'tests-config-explicit' = @{ args = @{ AllowRepoTestCommand = $true; TestCommand = "Write-Output 'caller'; exit 0" }
+        setup = { param($dir)
+            New-Item -ItemType Directory -Force (Join-Path $dir '.claude') | Out-Null
+            Set-Content (Join-Path $dir '.claude/agent-loop.json') '{ "allowRepoTestCommand": true, "testCommand": "Set-Content -LiteralPath repo-test.marker -Value ran", "testTimeoutSec": 30 }' }
+        steps = @(@{ label = 'A1' }); stop = 'finished'; sessions = 1
+        check = {
+            param($lines, $dir)
+            $start = $lines | Where-Object type -eq 'loop-start' | Select-Object -First 1
+            $t = ($lines | Where-Object type -eq 'session' | Select-Object -First 1).tests
+            if (Test-Path -LiteralPath (Join-Path $dir 'repo-test.marker')) { 'unexpected repository command' }
+            if ($start.testTimeoutSec -ne 30) { 'timeout setting lost' }
+            if ($start.testCommand -notmatch 'caller' -or -not $t.pass) { 'explicit command did not win' }
+        }
+    }
+    'tests-config'      = @{ args = @{ AllowRepoTestCommand = $true }
         setup = { param($dir)
             New-Item -ItemType Directory -Force (Join-Path $dir '.claude') | Out-Null
             Set-Content (Join-Path $dir '.claude/agent-loop.json') '{ "testCommand": "Write-Output ''line one''; Write-Output ''line two''; exit 2", "testTimeoutSec": 30 }' }
@@ -654,6 +696,9 @@ $results = foreach ($name in $scenarios.Keys) {
         $end = $lines | Where-Object type -eq 'loop-end' | Select-Object -Last 1
         $count = @($lines | Where-Object type -eq 'session').Count
         $problems = if ($sc.check) { @(& $sc.check $lines $dir) } else { @() }
+        if ($name -eq 'tests-config' -and ($out -notmatch 'Repository test' -or $out -notmatch 'line one')) {
+            $problems += 'missing repository command notice'
+        }
         [pscustomobject]@{
             scenario = $name; expectStop = $sc.stop; stop = $end.stopReason; expectSessions = $sc.sessions; sessions = $count
             pass = ($end.stopReason -eq $sc.stop -and $count -eq $sc.sessions -and $problems.Count -eq 0)
