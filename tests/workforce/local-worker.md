@@ -129,3 +129,27 @@ Replay accepts up to 10,000 ordered events and an explicit millisecond clock. Ea
 Queued jobs survive a disconnect until expiration. Once claimed, a disconnect, timeout or cancellation leaves the outcome uncertain. Route it to owner-review and never automatically repeat it. Late results cannot clear that hold. Conflicting terminal results require review. The summary exposes only synthetic identifiers, timing, counters and statuses.
 
 No GitHub polling, persistent ledger, identity verification, evidence publication, background service or execution occurs here. This is a standalone behavioral test. Keep live transport gated on Windows acceptance, protected keys, authenticated delivery, durable replay and owner-approved evidence release.
+
+## LEW4 · Restart rehearsal
+
+Run `node --test tests/workforce/queue-store.test.mjs` for disposable tests. To inspect the three stages yourself, use a trusted local volume supporting hard links, such as NTFS. The following commands use separate Node processes and leave the synthetic journal under your temp folder.
+
+```powershell
+$tool = 'tests/workforce/queue-store.mjs'
+$dir = Join-Path $env:TEMP ('queue-' + [guid]::NewGuid().ToString('N'))
+$a = node $tool start $dir | ConvertFrom-Json
+if ($LASTEXITCODE) { throw 'Start failed' }
+$a.snapshot.items | Format-Table
+$b = node $tool recover $dir $a.receipt | ConvertFrom-Json
+if ($LASTEXITCODE) { throw 'Recovery failed' }
+$b.snapshot.items | Format-Table
+$c = node $tool finish $dir $b.receipt | ConvertFrom-Json
+if ($LASTEXITCODE) { throw 'Finish failed' }
+node $tool inspect $dir $c.receipt
+```
+
+Start creates a new directory and saves the first four events. Recover records the loss of connection and changes the interrupted claim to owner-review. Finish exercises redelivery and reconnect. Expect one duplicate, one expired request, one owner-review and one completed result. Inspect is read-only. It returns the last committed snapshot, not a live connection indicator.
+
+Keep the latest receipt independently if closing PowerShell. Each numbered batch references the preceding digest. A flushed temporary file is published by hard link without overwriting an existing batch. Partial pending files are ignored and left intact. Missing or damaged records, stale receipts and unsupported hard links stop progression. If a process dies after publication but before returning a receipt, preserve the directory for inspection and use a new directory for another rehearsal. Do not promote a pending file. Hashes do not authenticate authors or prevent rollback of both journal and receipt. This fixture does not guarantee power-loss durability.
+
+Only the fixed simulation can be replayed. No transport, GitHub credentials, remote execution, automatic retry or live worker state is involved.
