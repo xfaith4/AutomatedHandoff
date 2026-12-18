@@ -646,6 +646,20 @@ Live result: A1 with the brief reached its first edit at call 20 with 84,905 con
 
 ## 7. Cross-Cutting Engineering Work
 
+### Mobile readiness across releases
+
+Keep the [local readiness snapshot](tests/workforce/readiness.md) independent of PowerShell rendering. The following requirements apply within the existing release sequence. Preserve the serial launcher and owner UAT gates.
+
+- **0.9** — Report project, feature, approved commit and receipt, bounded assignments, integer budgets and structured blockers. Distinguish a valid plan from permission to run.
+- **0.10–0.11** — Persist run and attempt identifiers outside checkouts. Record ordered events and replay them after restart. Reserve all costs and sessions atomically, including retries. Test duplicate delivery, interrupted runs and stale reads.
+- **0.12–0.13** — Link decisions to the exact approved version, affected assignments and evidence. Invalidate stale choices. Keep commands separate from status data and preserve local authority.
+- **0.14** — Render the same state in a responsive read-only HTML report. Verify narrow phone and desktop widths, keyboard access, timestamps, unknown costs, pending decisions and no sensitive details in summaries.
+- **1.0** — Verify consistent status and totals across projects and replayed reports. No network service required.
+
+After 1.0, consider authenticated read-only access first, then a PWA and notifications. Evaluate scoped remote decisions and pause requests separately with identity, expiration, replay protection, revocation and audit tests. Exclude arbitrary remote shell execution. These are future options outside current dispatch scope.
+
+### Existing cross-cutting milestones
+
 - [ ] [[X1]] Update `README.md` and `CLAUDE.md` in the same change as each milestone that adds a parameter or log field. [non-blocker]
       `check: pwsh -NoProfile -File tests/Test-AgentLoop.ps1`
 - [x] [[X2]] A session with more than one `result` event is logged from the last one only. `Start-AgentLoop.ps1` keeps `$result = $e`, so turns, tokens and duration come from the final segment. Seen in run 20261111-064504: a background task re-woke the session after its first result (42 turns, $1.78), and the log shows 4 turns and 446k tokens. `total_cost_usd` is cumulative, so cost is right. Sum `num_turns`, the result tokens and `duration_ms` across result events, keep the last cost, and add a Fake-Claude scenario with two results. This also matters for `-MaxTokens`. [non-blocker] *(completed: 2026-11-13; turns and tokens summed, last cost kept, `session.resultEvents` added; `durationSec` was already wall-clock, so `duration_ms` needed no sum)*

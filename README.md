@@ -12,6 +12,8 @@ The project has three goals:
 
 See the [planned workforce workflow](docs/workforce/README.md) for component isolation, example assignments and the laboratory pilot. These are design materials. Current launcher usage is unchanged.
 
+The [workforce readiness experiment](tests/workforce/readiness.md) checks approved plans against cost and session limits. It produces local JSON for future desktop and mobile views. No installation or live model call is required.
+
 ## Status
 
 This is a personal tool for Windows and PowerShell 7, under active development. The planned work is in [ROADMAP.md](ROADMAP.md), and the latest run state is in [current-handoff.md](current-handoff.md).

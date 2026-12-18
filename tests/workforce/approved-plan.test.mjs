@@ -11,7 +11,8 @@ import { prepare, recordDecision } from './approval.mjs'
 import { approvedPlan } from './approved-plan.mjs'
 
 const cli=fileURLToPath(new URL('./approved-plan.mjs',import.meta.url))
-function fixture(t) {
+import { readiness } from './readiness.mjs'
+function fixture(t,repeatObjective=false) {
   const root=mkdtempSync(join(tmpdir(),'approved plan '))
   t.after(()=>rmSync(root,{recursive:true,force:true}))
   const repo=join(root,'target'), history=join(root,'history')
@@ -30,6 +31,7 @@ function fixture(t) {
   git('commit','-qm','fixture')
   const criteria={A1:'Intervals',A2:'Evidence',A3:'Resolution'}
   const req=brief(draft(repo,'HG0'),criteria)
+  if (repeatObjective) b.components[0].proof.A1=b.components[0].behavior
   const report=evaluate(req,{status:'proposed',fingerprint:req.fingerprint,contract:b.contract,
     rationale:'Two independent evaluators',integration:b.integration,
     components:b.components.map((c,i)=>({...c,interface:c.behavior,failureCase:'Missing evidence',
@@ -86,4 +88,53 @@ test('invalid worker cap and internal history fail closed',t=>{
   assert.throws(()=>approvedPlan(...args,0),/limit/)
   args[4]=args[0]
   assert.throws(()=>approvedPlan(...args),/external/)
+})
+
+const limits=()=>JSON.parse(readFileSync(new URL('./hg0.limits.json',import.meta.url)))
+test('exact ceilings, stable identity, compact snapshot and no execution',t=>{
+  const {args,git}=fixture(t)
+  const r=readiness(...args,limits())
+  assert.deepEqual(r,readiness(...args,limits()))
+  assert.equal(r.status,'plan-ready')
+  assert.equal(r.dispatchAllowed,false)
+  assert.equal(r.budget.allocatedUsdCents,1000)
+  assert.equal(r.budget.spentUsdCents,null)
+  assert.deepEqual(r.waves,[['dates','evidence'],['resolver']])
+  assert.equal(r.assignments[2].status,'waiting')
+  assert(!JSON.stringify(r).includes('src/history'))
+  assert.equal(git('status','--porcelain'),'')
+})
+test('blocked CLI emits decisions without waves and exit 2',t=>{
+  const {args}=fixture(t)
+  const policy={...limits(),maxUsdCents:999,maxSessions:4}
+  const file=join(args[4],'limits.json')
+  writeFileSync(file,JSON.stringify(policy))
+  const result=spawnSync(process.execPath,[fileURLToPath(new URL('readiness.mjs',import.meta.url)),...args,file],{encoding:'utf8'})
+  assert.equal(result.status,2)
+  const r=JSON.parse(result.stdout)
+  assert.deepEqual(r.waves,[])
+  assert.deepEqual(r.decisions.map(d=>d.code),['budget','sessions'])
+  assert.deepEqual(r.decisions,readiness(...args,policy).decisions)
+  assert.notEqual(r.planId,readiness(...args,limits()).planId)
+  assert(r.assignments.every(a=>a.status==='held'))
+})
+test('repeated objective needs independent check',t=>{
+  const {args}=fixture(t,true)
+  const r=readiness(...args,limits())
+  assert.equal(r.decisions[0].code,'check')
+  assert.equal(r.decisions[0].criterion,'A1')
+})
+test('reject missing, surplus, fractional, negative and unsafe allocations',t=>{
+  const {args}=fixture(t)
+  for (const edit of [a=>delete a.dates,a=>a.extra=a.dates,a=>a.dates.sessions=0.5,
+    a=>a.dates.usdCents=-1,a=>a.dates.usdCents=Number.MAX_SAFE_INTEGER]) {
+    const policy=limits()
+    edit(policy.allocations)
+    assert.throws(()=>readiness(...args,policy),/allocation|overflow|assignment IDs/)
+  }
+})
+test('stale receipt cannot be used to build a summary',t=>{
+  const {args,git}=fixture(t)
+  git('commit','--allow-empty','-qm','new baseline')
+  assert.throws(()=>readiness(...args,limits()),/Stale/)
 })
