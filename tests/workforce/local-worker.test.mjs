@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readdirSync, readFileSyn
 import { hostname, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { request, validate, inspect, execute } from './local-worker.mjs'
 
 function setup(t) {
@@ -59,4 +59,47 @@ test('local CLI round trip',t=>{
   const result=call(raw,'run','staging',root,audit,preview.digest)
   assert.equal(result.worker,hostname())
   assert.equal(result.count,2)
+})
+
+test('two simultaneous CLI runs can claim an ID only once',async t=>{
+  const {root,audit}=setup(t)
+  const raw=JSON.stringify(request(hostname(),'staging'))
+  const {digest}=inspect(raw,hostname(),'staging',root)
+  const run=()=>new Promise((resolve,reject)=>{
+    const child=spawn(process.execPath,[fileURLToPath(new URL('./local-worker.mjs',import.meta.url)),
+      'run','staging',root,audit,digest])
+    let out='',err=''
+    child.stdout.on('data',chunk=>out+=chunk)
+    child.stderr.on('data',chunk=>err+=chunk)
+    child.once('error',reject)
+    child.once('close',code=>resolve({code,out,err}))
+    child.stdin.end(raw)
+  })
+  const results=await Promise.all([run(),run()])
+  assert.equal(results.filter(r=>r.code===0).length,1)
+  const denied=results.find(r=>r.code===1)
+  assert.equal(denied.out,'')
+  assert.match(denied.err,/EEXIST/)
+  assert.equal(readdirSync(audit).length,2)
+})
+test('failed oversized listing keeps claim and records no directory names',t=>{
+  const {root,audit,args}=setup(t)
+  for(let i=0;i<499;i++) mkdirSync(join(root,'private-'+i))
+  const {digest}=inspect(...args)
+  assert.throws(()=>execute(...args,audit,digest),/Directory limit/)
+  assert.throws(()=>execute(...args,audit,digest),{code:'EEXIST'})
+  const files=readdirSync(audit)
+  assert.equal(files.length,2)
+  assert(files.some(f=>f.endsWith('.failed.json')))
+  for (const file of files) assert(!readFileSync(join(audit,file),'utf8').includes('private-'))
+})
+test('Windows PowerShell adapter acceptance', {skip:process.platform!=='win32'},()=>{
+  const script=fileURLToPath(new URL('./Test-LocalWorker.ps1',import.meta.url))
+  const result=spawnSync('pwsh.exe',['-NoProfile','-NonInteractive','-File',script],
+    {encoding:'utf8',timeout:60000})
+  assert.equal(result.status,0,result.error?.message ?? result.stderr)
+  const report=JSON.parse(result.stdout)
+  assert.equal(report.status,'passed')
+  assert.equal(report.cleaned,true)
+  assert.equal(report.count,11)
 })
