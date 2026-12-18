@@ -1,7 +1,7 @@
 // Explicit local one-request approval. No listener, private keys or remote transport.
 import { createHash, verify } from 'node:crypto'
 import { hostname } from 'node:os'
-import { verifiedRecord } from './enrollment.mjs'
+import { exclusive, verifiedRecord } from './enrollment.mjs'
 import { verifiedIssuerContext, statusOnly } from './local-authorization.mjs'
 import { inspect, execute } from './local-worker.mjs'
 
@@ -22,6 +22,10 @@ export function previewOnce(state,receipt,envelope) {
 }
 
 export function runOnce(state,receipt,envelope,signature) {
+  return exclusive(state,()=>runLocked(state,receipt,envelope,signature))
+}
+
+function runLocked(state,receipt,envelope,signature) {
   const {policy,raw,preview,bytes}=prepare(state,receipt,envelope)
   if (typeof signature!=='string' || !/^[a-f0-9]{128}$/.test(signature) ||
       !verify(null,bytes,policy.ownerKey,Buffer.from(signature,'hex')))

@@ -83,7 +83,7 @@ $saved | Format-List workerId, receipt
 node $tool verify $state $saved.receipt
 ```
 
-Verification uses the saved public keys and original receipt. It does not reread key files, check revocation or prove possession of a private key. A hostname and UUID are labels, not hardware attestation. The local receipt is a change detector. Missing or damaged state requires owner investigation. Never overwrite the existing record or use the preview digest as a signature. The policy remains disabled. Key rotation, authenticated host identity, independent key custody, runtime binding and remote intake are still outstanding.
+Verification uses the saved public keys and original receipt. It does not reread key files, check revocation or prove possession of a private key. A hostname and UUID are labels, not hardware attestation. The local receipt is a change detector. Missing or damaged state requires owner investigation. Never overwrite the existing record or use the preview digest as a signature. The policy remains disabled. The offline signed handoff and policy lifecycle below exercise rotation and runtime binding. Authenticated host identity, independent key custody and remote intake remain outstanding.
 
 ## LEW3 · Signed one-request integration rehearsal
 
@@ -94,3 +94,19 @@ The local-handoff module has no CLI or transport. For a trusted local caller, pr
 The local-once path is separate from standing authorization. It allows exactly the individually signed operation while the persisted policy remains disabled for unattended activity. It is not a global revocation mechanism. No real credentials or signing workflow are supplied. An audit digest links the claim and terminal record. Mismatches require review. A digest is not a signed receipt. Protect the audit directory and do not treat local files as independent proof. Only version, request ID and status leave the function on success.
 
 Keep this offline. The existing manual adapter remains separate. Before remote use, address persistent cancellation, rotation, protected signing, Windows path and ACL validation, crash recovery, authenticated evidence and the pending Windows acceptance test.
+
+## LEW3 · Signed policy lifecycle
+
+Run `node --test tests/workforce/local-handoff.test.mjs` with disposable keys. This is an offline module experiment. No new command, remote receiver, key vault or live signing workflow is installed.
+
+A trusted local caller supplies the protected state directory and the latest receipt retained independently. Inspect the proposed change and use policyBytes to obtain the exact bytes for the current owner to sign. updatePolicy accepts the change and detached hex Ed25519 signature, rechecks the chain under a lock, then writes an exclusive numbered policy file. Preserve its returned receipt separately before proceeding. Each revision invalidates all outstanding local-once approvals, including those for unrelated requests. Fresh approvals remain subject to existing replay claims.
+
+| Action | Fields beyond action | Effect |
+| --- | --- | --- |
+| cancel | id (request UUID) | Deny future signed handoffs for this ID |
+| rotate | role (issuer or owner), publicKey (new SPKI PEM) | Replace one key. The current owner signs. Previously used keys are rejected. |
+| revoke | None | Permanently retire this signed enrollment. No further policy changes are accepted. |
+
+Verify possession of replacement keys independently before rotating. Loss or compromise of the owner key requires out-of-band recovery. No automatic recovery or reactivation exists. The local-operation.lock file excludes overlapping signed runs and updates. A busy operation rejects the update. Retry only after checking whether the operation already finished. Cancellation never interrupts an active operation. Interrupted writes or stale locks require manual review. Preserve records and check process identity and the independent receipt before recovery.
+
+Protect the entire state directory and keep the newest receipt outside it. A local attacker able to roll back both the files and trusted receipt can restore earlier state. These controls cover the signed path only. They do not disable the independent manual adapter, remove operating system permissions or authorize remote intake.
