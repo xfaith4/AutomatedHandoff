@@ -1,0 +1,56 @@
+{
+  "feature": "HG0",
+  "base": "0000000000000000000000000000000000000000",
+  "contract": "HG0-v1",
+  "required": [
+    "A1",
+    "A2",
+    "A3"
+  ],
+  "holds": [],
+  "integration": "resolver",
+  "components": [
+    {
+      "id": "dates",
+      "files": [
+        "src/history/dates.ts",
+        "tests/dates.test.ts"
+      ],
+      "behavior": "Classify interval coverage",
+      "provides": "coverage",
+      "consumes": [],
+      "proof": {
+        "A1": "Partial overlap and inclusive endpoint"
+      }
+    },
+    {
+      "id": "evidence",
+      "files": [
+        "src/history/evidence.ts",
+        "tests/evidence.test.ts"
+      ],
+      "behavior": "Group classified edges by level and kind",
+      "provides": "grouping",
+      "consumes": [],
+      "proof": {
+        "A2": "Unknown district and conflicting claims"
+      }
+    },
+    {
+      "id": "resolver",
+      "files": [
+        "src/history/resolver.ts",
+        "tests/resolver.test.ts"
+      ],
+      "behavior": "Compose the shared resolver and verify consumers",
+      "provides": "resolution",
+      "consumes": [
+        "coverage",
+        "grouping"
+      ],
+      "proof": {
+        "A3": "Preserve existing place output and exclude people"
+      }
+    }
+  ]
+}
