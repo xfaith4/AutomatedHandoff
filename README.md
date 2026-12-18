@@ -321,3 +321,7 @@ Each scenario builds a throwaway git repo under `%TEMP%\agent-loop-tests` and ru
 - The 100k `-BoundaryLimit` default is a guess that live numbers haven't tuned yet.
 - A usage-limit wait counts as a session against `-Max`. The reset time in the CLI's message is not parsed; the wait is the fixed `-RateLimitWait`.
 - The report doesn't yet show the test-failure streak (`testFailStreak`); it is in the log only.
+
+## Disposable laboratory rehearsal
+
+See [WF5A rehearsal](tests/workforce/laboratory.md) for the local, no-dispatch exercise. Run `node --test tests/workforce/approved-plan.test.mjs` with disposable fixtures. Keep the experiment outside the installed runtime. Separate directories alone do not provide worker containment.
