@@ -9,6 +9,8 @@ param(
     [string]$ApprovedDigest
 )
 $ErrorActionPreference = 'Stop'
+# Normalize nonzero exits even when the caller enables native command exceptions.
+$PSNativeCommandUseErrorActionPreference = $false
 if (-not $IsWindows) { throw 'Use a local Windows host.' }
 $node = (Get-Command node.exe -CommandType Application | Select-Object -First 1).Source
 $scriptPath = Join-Path $PSScriptRoot 'local-worker.mjs'
