@@ -329,3 +329,7 @@ See [WF5A rehearsal](tests/workforce/laboratory.md) for the local, no-dispatch e
 ## Hyper-V worker direction
 
 Start with the [read-only host assessment](tests/workforce/hyperv.md). Windows Sandbox and Containers are not prerequisites. The current command estimates capacity only. Keep dispatch disabled until live isolation and recovery tests pass.
+
+## Local Execution Worker
+
+The [offline pilot](tests/workforce/local-worker.md) accepts one local directory-listing operation through an explicit preview and run. Keep the request separate from operator-selected paths. No background service or remote queue is installed. Test with `node --test tests/workforce/local-worker.test.mjs`.
