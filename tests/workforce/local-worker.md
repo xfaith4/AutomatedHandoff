@@ -57,3 +57,30 @@ The proposed trust policy is host-controlled. It binds one worker, scope and abs
 A verified result still has dispatch disabled. The projection includes only protocol version, ID and status. The reconciliation helper evaluates supplied records in memory. Missing, conflicting or mismatched evidence requires owner review. No case permits automatic retry. Retain the original audit files.
 
 These functions are separate from the manual adapter. They do not authenticate existing audit files or prove who controls a key. Before remote intake, require protected enrollment, independent key custody and revocation, runtime host and directory checks, binding of the verified envelope to persistent claims and results, crash recovery, and independent release approval. Do not use the projection as proof of execution. LEW2 live acceptance is still required.
+
+## LEW3 · Offline enrollment record
+
+Run `node --test tests/workforce/enrollment.test.mjs` first. Disposable tests require no existing keys. The pilot stores one local registration per state directory. It generates a random worker ID, pins two distinct Ed25519 public keys and binds them to the current hostname, scope and normalized absolute directory. No service starts. This is separate from the manual adapter.
+
+Use only trusted local fixed paths, outside repositories, backups shared with other users and synced folders for enrollment state. Prepare an empty owner-only state directory and two independently controlled public keys. Windows users must check NTFS permissions separately. The creation mode is not a Windows ACL. Supply absolute paths to public SPKI PEM files. Never supply a private key. Compare the SHA-256 fingerprints of DER SPKI bytes with each key holder through a trusted channel.
+
+```powershell
+$tool = '.\tests\workforce\enrollment.mjs'
+$state = Join-Path $env:LOCALAPPDATA 'AutomatedHandoff\Enrollment'
+$settings = @($state, 'F:\Development\20_Staging', 'staging',
+    "$HOME\Keys\issuer-public.pem", "$HOME\Keys\owner-public.pem")
+$preview = node $tool preview @settings | ConvertFrom-Json
+if ($LASTEXITCODE) { throw 'Preview failed' }
+$preview | Format-List
+```
+
+Only after independently checking the paths, key roles, host and fingerprints, save once. Keep the receipt separately in trusted storage.
+
+```powershell
+$saved = node $tool save @settings $preview.previewDigest | ConvertFrom-Json
+if ($LASTEXITCODE) { throw 'Enrollment failed' }
+$saved | Format-List workerId, receipt
+node $tool verify $state $saved.receipt
+```
+
+Verification uses the saved public keys and original receipt. It does not reread key files, check revocation or prove possession of a private key. A hostname and UUID are labels, not hardware attestation. The local receipt is a change detector. Missing or damaged state requires owner investigation. Never overwrite the existing record or use the preview digest as a signature. The policy remains disabled. Key rotation, authenticated host identity, independent key custody, runtime binding and remote intake are still outstanding.
