@@ -1,0 +1,4 @@
+{
+  "A1": "Repair defaults to sonnet and respects an explicit repair model.",
+  "A2": "The repair log records the repair model. Verify normal session model selection is unchanged."
+}
