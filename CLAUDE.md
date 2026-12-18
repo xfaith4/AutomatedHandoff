@@ -122,3 +122,7 @@ To test loop behavior without a nested `claude -p`, pass `-ClaudePath` a stand-i
 ## Disposable laboratory rehearsal
 
 See [WF5A rehearsal](tests/workforce/laboratory.md) for the local, no-dispatch exercise. Run `node --test tests/workforce/approved-plan.test.mjs` with disposable fixtures. Keep the experiment outside the installed runtime. Separate directories alone do not provide worker containment.
+
+## Hyper-V worker direction
+
+Start with the [read-only host assessment](tests/workforce/hyperv.md). Windows Sandbox and Containers are not prerequisites. The current command estimates capacity only. Keep dispatch disabled until live isolation and recovery tests pass.

@@ -22,7 +22,9 @@ No checkout metadata, remotes, untracked files, working edits, dependency trees 
 
 The process removes only its own fresh root on normal return or caught failure. Forced termination, power loss or filesystem errors may leave private files behind. Inspect orphaned directories individually before removal. No automatic stale-lease recovery is implemented. A clean result does not establish OS isolation. The internal test observer runs with host permissions. Do not attach agents or untrusted callbacks. Credential, network and filesystem enforcement remain WF5B. No Firebase, UAT, deployment, model or installer operations occur.
 
-## WF5B · Windows Sandbox configuration rehearsal
+## Retired experiment · Windows Sandbox configuration rehearsal
+
+Skip this section for workforce development. Use the [Hyper-V host assessment](hyperv.md). This older standalone probe cannot validate Hyper-V workers.
 
 Use a trusted Windows machine with Windows Sandbox already enabled. This standalone experiment sends no repository files, worker commands or credentials into the guest. It is independent of the laboratory checkout. See [Microsoft's configuration reference](https://learn.microsoft.com/en-us/windows/security/application-security/application-isolation/windows-sandbox/windows-sandbox-configure-using-wsb-file).
 
