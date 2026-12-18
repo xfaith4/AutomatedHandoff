@@ -10,6 +10,8 @@ The project has three goals:
 - **Handoffs the next session can trust.** The handoff entry is linted. A session that leaves no valid entry is resumed once to write one. The repo's tests can run between sessions, so a "Verified:" claim gets checked.
 - **Visible decisions.** Every rotation, stop, retry, repair and test run writes a line to a JSONL log, and the log renders as a standalone HTML report.
 
+See the [planned workforce workflow](docs/workforce/README.md) for component isolation, example assignments and the laboratory pilot. These are design materials. Current launcher usage is unchanged.
+
 ## Status
 
 This is a personal tool for Windows and PowerShell 7, under active development. The planned work is in [ROADMAP.md](ROADMAP.md), and the latest run state is in [current-handoff.md](current-handoff.md).
