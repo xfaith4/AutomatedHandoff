@@ -1,5 +1,5 @@
-import { createHash, createPublicKey, randomUUID } from 'node:crypto'
-import { lstatSync, readFileSync, writeFileSync } from 'node:fs'
+import { createHash, createPublicKey, randomUUID, verify } from 'node:crypto'
+import { lstatSync, readFileSync, writeFileSync, readdirSync, unlinkSync } from 'node:fs'
 import { hostname } from 'node:os'
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -50,15 +50,95 @@ function candidate(state,root,scope,issuerPem,ownerPem) {
   return {policy,summary}
 }
 
-export function verifiedRecord(state,receipt) {
+// Serialize policy commits with signed local runs. A stale lock blocks both.
+export function exclusive(state,fn) {
+  const lock=join(directory(state),'local-operation.lock')
+  writeFileSync(lock,String(process.pid),{flag:'wx',mode:0o600})
+  try { return fn() } finally { unlinkSync(lock) }
+}
+
+function transition(ctx,change) {
+  const {record,summary,revision,used}=ctx
+  check(!summary.revoked,'Enrollment revoked')
+  const action=change?.action
+  const p=record.policy
+  let normalized
+  if (action==='cancel') {
+    check(typeof change.id==='string' && /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(change.id),'Invalid request ID')
+    check(!p.cancelled.includes(change.id),'Already cancelled')
+    normalized={action,id:change.id}
+  } else if (action==='rotate') {
+    const {role}=change
+    check(['issuer','owner'].includes(role),'Unknown key role')
+    const next=key(change.publicKey)
+    check(!used.has(next.pin),'Reused key')
+    normalized={action,role,publicKey:next.pem}
+  } else {
+    check(action==='revoke','Unknown action')
+    normalized={action}
+  }
+  check(Object.keys(change).length===Object.keys(normalized).length,'Unexpected change fields')
+  const bytes=Buffer.from(JSON.stringify(['local-policy/v1',record.workerId,summary.receipt,revision+1,normalized]))
+  return {bytes,normalized}
+}
+
+function applyChange(ctx,event) {
+  const {bytes,normalized:c}=transition(ctx,event.change)
+  const p=ctx.record.policy
+  check(typeof event.signature==='string' && /^[a-f0-9]{128}$/.test(event.signature) &&
+    verify(null,bytes,p.ownerKey,Buffer.from(event.signature,'hex')),'Invalid policy signature')
+  if (c.action==='cancel') p.cancelled.push(c.id)
+  if (c.action==='rotate') {
+    const next=key(c.publicKey)
+    p[c.role+'Key']=next.pem
+    ctx.summary[c.role]=next.pin
+    ctx.used.add(next.pin)
+  }
+  if (c.action==='revoke') ctx.summary.revoked=true
+  ctx.summary.receipt=digest([bytes.toString('base64'),event.signature])
+  ctx.summary.revision=++ctx.revision
+}
+
+function loadHistory(state,receipt) {
   const file=join(directory(state),'enrollment.json')
   const record=JSON.parse(bounded(file,8192))
-  check(digest(record)===receipt,'Enrollment receipt mismatch')
+  const initial=digest(record)
+  const count=readdirSync(state).filter(f=>/^policy-\d+\.json$/i.test(f)).length
+  if (!count) check(initial===receipt,'Enrollment receipt mismatch')
   const p=record.policy
   const rebuilt=candidate(state,p.root,p.scope,p.issuerKey,p.ownerKey)
   check(digest(rebuilt.policy)===digest(p) && rebuilt.summary.previewDigest===record.previewDigest,
     'Enrollment no longer matches host or policy')
-  return {record,summary:{...rebuilt.summary,workerId:record.workerId,receipt}}
+  const summary={...rebuilt.summary,workerId:record.workerId,receipt:initial}
+  const ctx={record,summary,revision:0,used:new Set([summary.issuer,summary.owner])}
+  for (let i=1;i<=count;i++) {
+    const event=JSON.parse(bounded(join(state,'policy-'+i+'.json'),4096))
+    check(Object.keys(event).length===2,'Malformed policy event')
+    applyChange(ctx,event)
+  }
+  check(summary.receipt===receipt,'Enrollment receipt mismatch')
+  return ctx
+}
+
+export function verifiedRecord(state,receipt) {
+  const {record,summary}=loadHistory(state,receipt)
+  check(!summary.revoked,'Enrollment revoked')
+  return {record,summary}
+}
+
+export function policyBytes(state,receipt,change) {
+  return transition(loadHistory(state,receipt),change).bytes
+}
+
+export function updatePolicy(state,receipt,change,signature) {
+  return exclusive(state,()=>{
+    const ctx=loadHistory(state,receipt)
+    const event={change:transition(ctx,change).normalized,signature}
+    applyChange(ctx,event)
+    writeFileSync(join(state,'policy-'+ctx.revision+'.json'),JSON.stringify(event),
+      {flag:'wx',mode:0o600,flush:true})
+    return ctx.summary
+  })
 }
 
 export function enrollment(action,...args) {
