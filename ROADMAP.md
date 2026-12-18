@@ -380,12 +380,16 @@ Worker execution.
 
 #### Product outcomes
 
-Keep experiments outside delivery environments.
+Use [Hyper-V](tests/workforce/hyperv.md) as the primary Windows worker provider. Keep experiments outside delivery environments. Windows Sandbox is a retired experiment and is not required.
 
 #### Engineering milestones
 
 - [ ] [[WF5A]] Provision disposable workspaces from a pinned SHA with separate state and synthetic data (depends: WF4B)
-- [ ] [[WF5B]] Enforce credential, remote, filesystem and network boundaries before any agent starts (depends: WF5A)
+- [ ] [[HV1]] Validate read-only host inventory, explicit resource reserves and storage placement on Windows. Record measured capacity and owner choice of guest image. (depends: WF5A)
+      `check: node --test tests/workforce/hyperv-capacity.test.mjs`
+- [ ] [[HV2]] Provision one disposable Generation 2 worker from a reviewed offline parent VHDX. Verify zero adapters, isolated differencing disk and guest-only credentials before any payload. (depends: HV1)
+- [ ] [[HV3]] Test PowerShell Direct with synthetic inputs, bounded output collection, two sibling VMs, interruption and cleanup by recorded VM ID. Preserve unrelated host resources. (depends: HV2)
+- [ ] [[WF5B]] Enforce credential, remote, filesystem and network boundaries before any agent starts. Require live Hyper-V denial evidence. (depends: HV3)
 
 #### Acceptance criteria
 
