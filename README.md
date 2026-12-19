@@ -324,7 +324,7 @@ Each scenario builds a throwaway git repo under `%TEMP%\agent-loop-tests` and ru
 - The lint checks the shape of a handoff entry, not whether it is true. Only `-TestCommand` checks claims, and only claims the tests cover.
 - The 100k `-BoundaryLimit` default is a guess that live numbers haven't tuned yet.
 - A usage-limit wait counts as a session against `-Max`. The reset time in the CLI's message is not parsed; the wait is the fixed `-RateLimitWait`.
-- The report doesn't yet show the test-failure streak (`testFailStreak`); it is in the log only.
+- The Tests column shows a positive failure streak next to the result. Session details show the recorded streak, including zero after a pass. Older logs without `testFailStreak` leave it blank.
 
 ## Disposable laboratory rehearsal
 
