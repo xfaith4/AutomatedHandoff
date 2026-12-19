@@ -60,6 +60,8 @@ jobs:
         run: |
           $fixture = Join-Path $env:RUNNER_TEMP 'start-agent-forwarding'
           New-Item -ItemType Directory -Path $fixture | Out-Null
+          git init --quiet $fixture
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Copy-Item -Path './Start-Agent.ps1','./Resolve-HandoffFile.ps1' -Destination $fixture
           New-Item -ItemType File -Path (Join-Path $fixture 'current-handoff.md') | Out-Null
           @'
@@ -78,6 +80,7 @@ jobs:
           $explicit = & $entry $fixture -NoUpdate -TestCommand 'synthetic command text'
           if ($explicit.allowed -or -not $explicit.specified -or $explicit.command -cne 'synthetic command text') { throw 'Explicit argument was not preserved' }
           '3 wrapper forwarding checks passed (no commands executed)'
+          exit 0
       - name: Compare original Architect case against the unchanged base
         if: ${{ !cancelled() }}
         shell: pwsh
