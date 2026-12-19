@@ -282,7 +282,7 @@ Everything is written under `<repo>/.claude/state/`:
 
 At the end of a run, `Invoke-LoopSummary.ps1` makes one read-only `claude -p` call (Sonnet by default, no hooks, no MCP). It returns a structured summary with open issues, which the report shows as a panel. `-NoSummary` skips it.
 
-The report shows each session's outcome, rotation reason, turns, cost, duration, startup cost, lint, repair, tests, permission denials and the handoff entries it wrote. An interrupted run shows as incomplete. To rebuild it by hand:
+The report shows each session's outcome, rotation reason, turns, cost, duration, startup cost, lint, repair, tests, permission denials and the handoff entries it wrote. With Architect review enabled, session details show the verdict and findings, and the run summary counts findings by code. An interrupted run shows as incomplete. To rebuild it by hand:
 
 ```powershell
 pwsh -File ~/.claude/agent-loop/New-AgentLoopReport.ps1 -LogPath .\.claude\state\agent-loop.log.jsonl

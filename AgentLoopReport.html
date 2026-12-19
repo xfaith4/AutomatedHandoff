@@ -197,13 +197,14 @@
   function buildRuns(entries, handoffs) {
     const runs = new Map();
     const run = id => runs.get(id) ?? runs.set(id, { id, start: null, end: null, summary: null, sessions: new Map() }).get(id);
-    const sess = (r, n) => r.sessions.get(n) ?? r.sessions.set(n, { session: n, messages: [], handoffs: [], record: null, firstTs: null }).get(n);
+    const sess = (r, n) => r.sessions.get(n) ?? r.sessions.set(n, { session: n, messages: [], handoffs: [], record: null, review: null, firstTs: null }).get(n);
     for (const e of entries) {
       const r = run(e.runId ?? 'unknown');
       if (e.type === 'loop-start') r.start = e;
       else if (e.type === 'loop-end') r.end = e;
       else if (e.type === 'message') { const s = sess(r, e.session); s.messages.push(e); s.firstTs ??= e.ts; }
       else if (e.type === 'session') sess(r, e.session).record = e;
+      else if (e.type === 'review' && Number.isSafeInteger(e.session) && e.session > 0) sess(r, e.session).review = e;
       else if (e.type === 'summary') r.summary = e;   // a re-run of the summarizer replaces the earlier one
     }
     for (const h of handoffs) runs.get(h.runId)?.sessions.get(Number(h.session))?.handoffs.push(h);
@@ -362,7 +363,7 @@
   const SEV_ORDER = { high: 0, medium: 1, low: 2 };
 
   function renderSummaries(runs) {
-    $('#summaries').replaceChildren(...runs.filter(r => r.summary).map(summaryCard));
+    $('#summaries').replaceChildren(...runs.flatMap(r => [r.summary ? summaryCard(r) : null, reviewSummaryCard(r)].filter(Boolean)));
   }
 
   function summaryCard(r) {
@@ -499,6 +500,65 @@
     return `${what} · ${t.command ?? ''}`;
   }
 
+  const REVIEW_TONE = new Map([['aligned', 'ok'], ['minor-drift', 'warn'], ['drift', 'bad'], ['off-roadmap', 'bad']]);
+  const FINDING_TONE = new Map([['error', 'bad'], ['warning', 'warn'], ['info', 'info']]);
+
+  // The full event carries evidence; session.review is the compatibility fallback.
+  function sessionReview(s) {
+    const review = s.review ?? s.record?.review;
+    return review && typeof review === 'object' && !Array.isArray(review) ? review : null;
+  }
+
+  function reviewFindings(review) {
+    return Array.isArray(review.findings)
+      ? review.findings.filter(f => f && typeof f === 'object' && !Array.isArray(f)) : [];
+  }
+
+  function reviewSummaryCard(r) {
+    const reviews = r.list.map(sessionReview).filter(Boolean);
+    if (!reviews.length) return null;
+    const byCode = new Map();
+    for (const review of reviews) for (const finding of reviewFindings(review)) {
+      const code = typeof finding.code === 'string' ? finding.code.trim() : '';
+      if (code) byCode.set(code, (byCode.get(code) ?? 0) + 1);
+    }
+    const entries = [...byCode].sort(([a, n], [b, m]) => m - n || a.localeCompare(b));
+    const project = baseName(r.start?.project) || 'unknown project';
+    return el('section', { class: 'card summary architect-summary' },
+      el('h3', {}, 'Architect review findings by code'),
+      el('p', { class: 'sub' }, `${project} · run ${r.id} · ${reviews.length} reviewed ${reviews.length === 1 ? 'session' : 'sessions'}`),
+      entries.length ? el('ul', {}, entries.map(([code, count]) => el('li', {}, el('code', {}, code), `: ${count}`)))
+        : el('p', { class: 'muted' }, 'No coded findings in this log.'));
+  }
+
+  function reviewDetail(s) {
+    const review = sessionReview(s);
+    if (!review) return null;
+    const verdict = review.verdict || 'not recorded';
+    const findings = reviewFindings(review);
+    const counts = ['error', 'warning', 'info'].map(severity => {
+      const n = review.counts?.[severity];
+      return Number.isSafeInteger(n) && n >= 0 ? n : findings.filter(f => f.severity === severity).length;
+    });
+    const [errors, warnings, info] = counts;
+    const source = review.verdictSource === 'checks' ? 'Deterministic checks only'
+      : review.verdictSource === 'model' ? 'Model verdict' : null;
+    const missingDetails = !findings.length && counts.some(n => n > 0);
+    return el('section', { class: 'architect-review' },
+      el('h4', {}, 'Architect review'),
+      el('p', {}, badge(verdict, REVIEW_TONE.get(verdict) ?? 'info'), source ? ` · ${source}` : '',
+        ` · ${errors} ${errors === 1 ? 'error' : 'errors'}, ${warnings} ${warnings === 1 ? 'warning' : 'warnings'}, ${info} info`),
+      review.headline ? el('p', {}, review.headline) : null,
+      review.error ? el('p', { class: 'notice' }, 'Model review unavailable: ', review.error) : null,
+      missingDetails ? el('p', { class: 'muted' }, 'Finding details are not present in this log.') : null,
+      findings.length ? el('ul', {}, findings.map(f => el('li', {},
+        badge(f.severity || 'finding', FINDING_TONE.get(f.severity) ?? 'info'), ' ',
+        f.code ? el('code', {}, f.code) : null, f.file ? [' · ', el('code', {}, f.file)] : null,
+        f.message ? el('p', {}, f.message) : null,
+        f.evidence ? el('p', {}, el('strong', {}, 'Evidence: '), f.evidence) : null,
+        f.recommendation ? el('p', {}, el('strong', {}, 'Recommendation: '), f.recommendation) : null))) : null);
+  }
+
   function detailBody(s) {
     const rec = s.record ?? {};
     const meta = [
@@ -522,6 +582,7 @@
       rec.denials?.length ? el('div', { class: 'denials' }, el('h4', {}, 'Permission denials'),
         el('ul', {}, rec.denials.map(d => el('li', {}, el('code', {}, d.tool ?? '?'), ' ', d.input ?? '')))) : null,
       failLines.length ? el('div', { class: 'tests' }, el('h4', {}, `Test failure lines (${failLines.length})`), el('pre', {}, failLines.join('\n'))) : null,
+      reviewDetail(s),
       s.handoffs.length ? [el('h4', {}, `Handoff entries (${s.handoffs.length})`), s.handoffs.map(handoffBody)] : null,
       el('h4', {}, `Responses (${s.messages.length})`),
       s.messages.length
