@@ -16,6 +16,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           git fetch --no-tags --depth=1 https://github.com/xfaith4/AutomatedHandoff.git d6d91aefd90e89e16bdbc21aca7f6d90af9b18c1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git config --global core.autocrlf false
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           git -c advice.detachedHead=false checkout --detach FETCH_HEAD
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if ((git rev-parse HEAD) -ne 'd6d91aefd90e89e16bdbc21aca7f6d90af9b18c1') { throw 'Unexpected checkout' }
@@ -52,3 +54,42 @@ jobs:
             if ($LASTEXITCODE -ne 0) { $failed += $case }
           }
           if ($failed.Count) { throw "Failed scenarios: $($failed -join ', ')" }
+      - name: Check Start-Agent argument forwarding without starting an agent
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $fixture = Join-Path $env:RUNNER_TEMP 'start-agent-forwarding'
+          New-Item -ItemType Directory -Path $fixture | Out-Null
+          Copy-Item -Path './Start-Agent.ps1','./Resolve-HandoffFile.ps1' -Destination $fixture
+          New-Item -ItemType File -Path (Join-Path $fixture 'current-handoff.md') | Out-Null
+          @'
+          param([switch]$AllowRepoTestCommand, [string]$TestCommand)
+          [pscustomobject]@{
+            allowed = [bool]$AllowRepoTestCommand
+            specified = $PSBoundParameters.ContainsKey('TestCommand')
+            command = $TestCommand
+          }
+          '@ | Set-Content -LiteralPath (Join-Path $fixture 'Start-AgentLoop.ps1')
+          $entry = Join-Path $fixture 'Start-Agent.ps1'
+          $default = & $entry $fixture -NoUpdate
+          if ($default.allowed -or $default.specified) { throw 'Default forwarded opt-in or command' }
+          $empty = & $entry $fixture -NoUpdate -AllowRepoTestCommand -TestCommand ''
+          if (-not $empty.allowed -or -not $empty.specified -or $empty.command -cne '') { throw 'Empty override was not preserved' }
+          $explicit = & $entry $fixture -NoUpdate -TestCommand 'synthetic command text'
+          if ($explicit.allowed -or -not $explicit.specified -or $explicit.command -cne 'synthetic command text') { throw 'Explicit argument was not preserved' }
+          '3 wrapper forwarding checks passed (no commands executed)'
+      - name: Compare original Architect case against the unchanged base
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $base = Join-Path $env:RUNNER_TEMP 'base-review'
+          git init $base
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git -C $base fetch --no-tags --depth=1 https://github.com/xfaith4/AutomatedHandoff.git 3f738049c8419135cf1370b78c41cf756b35da92
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git -C $base -c core.autocrlf=true -c advice.detachedHead=false checkout --detach FETCH_HEAD
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ((git -C $base rev-parse HEAD) -ne '3f738049c8419135cf1370b78c41cf756b35da92') { throw 'Unexpected base checkout' }
+          pwsh -NoProfile -File (Join-Path $base 'tests/Test-ArchitectReview.ps1') -Only drift-deterministic -WorkDir (Join-Path $env:RUNNER_TEMP 'base-architect-case')
+          Write-Host "Baseline diagnostic exit code: $LASTEXITCODE"
+          exit 0
