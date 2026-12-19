@@ -241,8 +241,8 @@ _Exactly one row above should show `active`. If a second release needs to become
 
 - [x] [[AR1]] `Invoke-ArchitectReview.ps1` (9 deterministic checks, then one Sonnet `claude -p --json-schema` call with Read and Grep only), wired into `Start-AgentLoop.ps1` behind `-ArchitectReview`: logs a `review` line and `session.review`, appends `.claude/state/architect-ledger.jsonl`, and feeds the next brief. Output contract `architect_review.v1` (findings validate as `review_findings.v1`). (depends: C1) *(completed: 2026-12-17; `tests/Test-ArchitectReview.ps1` 11/11, full `tests/Test-AgentLoop.ps1` passed on Windows (Ben), merged in PR 1)*
       `check: pwsh -NoProfile -File tests/Test-ArchitectReview.ps1; pwsh -NoProfile -File tests/Test-AgentLoop.ps1`
-- [ ] [[AR2]] `AgentLoopReport.html` renders `session.review` (verdict, counts, findings) and the run's review findings by code. (depends: AR1)
-      `check: pwsh -NoProfile -File tests/Test-AgentLoop.ps1`
+- [x] [[AR2]] `AgentLoopReport.html` renders Architect review verdict, counts, detailed findings, and per-run totals by code. (depends: AR1) *(completed: 2026-12-19)*
+      `check: node --test tests/Test-AgentLoopReport.mjs`
 - [ ] [[AR3]] Cross-project rollup of the ledger by AR-* code and repository, shared with the miscommunication ledger draft in `ledger/` rather than a second rollup. (depends: AR1)
       `check: pwsh -NoProfile -File tests/Test-ArchitectReview.ps1`
 - [ ] [[AR4]] Live check (owner run): `Start-Agent <repo> -Max 2 -ArchitectReview` on MyFinancialLedger; confirm `session.review.verdict` on each session line, a matching `review` line with `costUsd`, "Architect review of session 1" in the session-2 brief, and record the review cost per session against the 0.5 budget. (depends: AR1)

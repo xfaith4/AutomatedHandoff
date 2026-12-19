@@ -32,7 +32,7 @@ class Element {
   }
 }
 
-function renderScenario(sessions) {
+function renderScenario(sessions, reviews = [], expectedRows = sessions.length) {
   const scratch = mkdtempSync(join(tmpdir(), 'agent-loop-report-'));
   try {
     const logPath = join(scratch, 'scenario.jsonl');
@@ -40,6 +40,7 @@ function renderScenario(sessions) {
     const runId = 'synthetic';
     const lines = [
       { type: 'loop-start', runId, project: 'Synthetic fixture' },
+      ...reviews.map(record => ({ type: 'review', runId, ...record })),
       ...sessions.map((record, i) => ({ type: 'session', runId, session: i + 1, outcome: 'finished', ...record })),
       { type: 'loop-end', runId, stopReason: 'finished' }
     ];
@@ -67,9 +68,9 @@ function renderScenario(sessions) {
     const rows = nodes.get('#sessions tbody').children;
     const sessionRows = rows.filter(row => row.className === 'sess');
     const details = rows.filter(row => row.className === 'detail');
-    assert.equal(sessionRows.length, sessions.length);
-    assert.equal(details.length, sessions.length);
-    return { sessionRows, details };
+    assert.equal(sessionRows.length, expectedRows);
+    assert.equal(details.length, expectedRows);
+    return { sessionRows, details, summaryCards: nodes.get('#summaries').children };
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }
@@ -113,4 +114,49 @@ test('legacy, no-test and invalid records do not invent a failure streak', () =>
   assert.deepEqual(testsCell(5), ['fail']);
   assert.deepEqual(testsCell(6), ['fail']);
   for (const i of [3, 4, 5, 6]) assert.equal(streakDetail(i), null);
+});
+
+
+const finding = {
+  severity: 'warning', code: 'AR-NEXT-MISMATCH', message: 'Next does not match the roadmap.',
+  file: 'current-handoff.md', evidence: '<fixture> is not an item ID', recommendation: 'Point Next to A2.'
+};
+const compactReview = { verdict: 'minor-drift', verdictSource: 'model', counts: { error: 0, warning: 1, info: 0 } };
+
+test('Architect details pair the full event with its session and count findings only once', () => {
+  const reviewOnly = { severity: 'error', code: 'AR-ID-CHANGED', message: 'A milestone disappeared.' };
+  const { details, summaryCards } = renderScenario([
+    { review: { ...compactReview, findings: [finding] } },
+    { review: compactReview },
+    { review: null },
+    { runId: 'other-run', session: 1, review: { ...compactReview, findings: [reviewOnly] } }
+  ], [
+    { session: 1, ...compactReview, findings: [{ ...finding, code: 'AR-OTHER', message: 'Superseded.' }] },
+    { session: 1, ...compactReview, findings: [finding], headline: 'Correct the Next pointer.' },
+    { session: 2, ...compactReview, findings: [finding], verdictSource: 'checks', error: 'No result event.' },
+    { session: 4, verdict: 'drift', verdictSource: 'checks', findings: [reviewOnly] }
+  ], 5);
+
+  const primary = summaryCards.find(card => card.textContent.includes('run synthetic'));
+  const other = summaryCards.find(card => card.textContent.includes('run other-run'));
+  assert.equal(summaryCards.length, 2);
+  assert.match(primary.textContent, /3 reviewed sessions/);
+  assert.match(primary.textContent, /AR-NEXT-MISMATCH: 2/);
+  assert.match(primary.textContent, /AR-ID-CHANGED: 1/);
+  assert.doesNotMatch(primary.textContent, /AR-OTHER/);
+  assert.doesNotMatch(other.textContent, /AR-NEXT-MISMATCH/);
+  assert.match(details[0].textContent, /minor-drift · Model verdict · 0 errors, 1 warning, 0 info/);
+  assert.match(details[0].textContent, /Evidence: <fixture> is not an item ID/);
+  assert.match(details[0].textContent, /Recommendation: Point Next to A2/);
+  assert.match(details[1].textContent, /Deterministic checks only/);
+  assert.match(details[1].textContent, /Model review unavailable: No result event/);
+  assert.doesNotMatch(details[2].textContent, /Architect review/);
+  assert.match(details[3].textContent, /A milestone disappeared/);
+});
+
+test('compact-only reviews retain verdict and counts without inventing findings', () => {
+  const { details, summaryCards } = renderScenario([{ review: compactReview }]);
+  assert.match(details[0].textContent, /minor-drift · Model verdict · 0 errors, 1 warning, 0 info/);
+  assert.match(details[0].textContent, /Finding details are not present/);
+  assert.match(summaryCards[0].textContent, /No coded findings in this log/);
 });
