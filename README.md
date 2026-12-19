@@ -120,7 +120,8 @@ Start-Agent . -UntilDone -Max 20 -MaxCost 60 -TestCommand 'pwsh -File tests\Run.
 | `-NoBrief` | off | Skip the pre-session brief. |
 | `-BriefMaxChars` | `4000` | Cap on the brief. The roadmap part is cut first. |
 | `-NoRepair` | off | Don't resume a session that left no valid handoff entry. |
-| `-TestCommand` | none | Command to run after each session. Falls back to `testCommand` in `.claude/agent-loop.json`. |
+| `-TestCommand` | none | Command to run after each session. Takes precedence over repository settings, including an explicit empty string. |
+| `-AllowRepoTestCommand` | off | Permit the reviewed `testCommand` from `.claude/agent-loop.json` for this run only. |
 | `-TestTimeoutSec` | `600` | Kill the test command after this long. Falls back to `testTimeoutSec`. |
 | `-StopOnTestFailures` | `0` (off) | With `-UntilDone`, stop as `blocked` after this many failing test runs in a row. Falls back to `stopOnTestFailures`. |
 | `-ArchitectReview` | off | After each session, review its diff and handoff against `ROADMAP.md` (read-only) and add the result to the next brief. |
@@ -202,6 +203,8 @@ Inside a loop run, the `Stop` hook blocks once with the list of problems. The lo
 If a session leaves no new entry, or an entry that fails the lint, the loop resumes it once while its prompt cache is still warm: `claude -p --resume <sessionId> --max-turns 5` with a fixed prompt that lists the problems. The repair is logged as a `repair` line, and its cost counts toward the run totals. It never runs after a usage limit or a DONE entry. `-NoRepair` turns it off.
 
 ### Test command
+
+Repository commands are ignored by default. If you previously relied on automatic tests, specify `-TestCommand` or review the project and pass `-AllowRepoTestCommand` on each trusted run. The latter prints the project and full command as a JSON pair before execution. Neither choice isolates project code. Commands run with your account permissions and are logged, so keep secrets out of them. Timeout and failure-count settings still apply independently. A skipped command provides no test verification.
 
 With `-TestCommand`, the loop runs the command after each session and its repair, before it makes a decision. The command runs through `pwsh -NoProfile -NonInteractive -Command` in the repo, under the `-TestTimeoutSec` limit. Output goes to `runs/<stamp>-s<n>-tests.log`. The `session` line's `tests` field records the exit code, pass or fail, any timeout, the duration and up to 40 failure lines. The next session's brief carries the result and, on a failure, the first 10 failure lines with an instruction to fix them first.
 

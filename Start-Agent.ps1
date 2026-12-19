@@ -36,14 +36,15 @@ param(
     [switch]$NoBrief,            # skip the pre-session brief (for a no-brief comparison run)
     [int]$BriefMaxChars = 4000,  # cap on the pre-session brief
     [switch]$NoRepair,           # B5: no claude -p --resume call when a session leaves no valid handoff
-    [string]$TestCommand,        # C1: run after each session (pwsh -Command), logged as session.tests; else testCommand in .claude\agent-loop.json
+    [string]$TestCommand,        # Explicit command takes precedence, including an empty override
     [int]$TestTimeoutSec,        # C1: kill the test command after this long (default 600, or testTimeoutSec in .claude\agent-loop.json)
     [int]$StopOnTestFailures,    # C2: -UntilDone stops as blocked after this many failing test runs in a row (0 = off, or stopOnTestFailures in .claude\agent-loop.json)
     [switch]$ArchitectReview,    # AR1: read-only review of each session's diff and handoff against ROADMAP.md, fed into the next brief
     [string]$ReviewModel,        # AR1: model for the review call (loop default: sonnet)
     [double]$ReviewMaxBudgetUsd, # AR1: --max-budget-usd per review call (loop default: 0.5)
     [switch]$NoUpdate,           # skip the sync from the source folder
-    [switch]$UpdateOnly          # sync from the source folder, then stop
+    [switch]$UpdateOnly,         # sync from the source folder, then stop
+    [switch]$AllowRepoTestCommand
 )
 # No Set-StrictMode here: it would carry into Start-AgentLoop.ps1, which is not written for it.
 $ErrorActionPreference = 'Stop'
@@ -113,8 +114,9 @@ $loopArgs = @{
     SoftLimit = $SoftLimit; HardLimit = $HardLimit; BoundaryLimit = $BoundaryLimit; KeepMcp = $KeepMcp; KeepHygieneInjection = $KeepHygieneInjection
     NoBrief = $NoBrief; BriefMaxChars = $BriefMaxChars; NoRepair = $NoRepair
 }
-# C1: passed only when given, so testCommand / testTimeoutSec in .claude/agent-loop.json still apply otherwise
-if ($TestCommand) { $loopArgs.TestCommand = $TestCommand }
+# Preserve an explicit empty command and never persist the per-run opt-in.
+if ($AllowRepoTestCommand) { $loopArgs.AllowRepoTestCommand = $true }
+if ($PSBoundParameters.ContainsKey('TestCommand')) { $loopArgs.TestCommand = $TestCommand }
 if ($PSBoundParameters.ContainsKey('TestTimeoutSec')) { $loopArgs.TestTimeoutSec = $TestTimeoutSec }
 if ($PSBoundParameters.ContainsKey('StopOnTestFailures')) { $loopArgs.StopOnTestFailures = $StopOnTestFailures }
 if ($Model) { $loopArgs.Model = $Model }

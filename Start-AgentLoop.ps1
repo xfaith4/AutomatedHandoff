@@ -69,7 +69,7 @@ param(
     # "write the handoff entry" prompt and --max-turns 5. Logged as a `repair` line. This turns it off.
     [switch]$NoRepair,
     # C1: a test command the loop runs after every session (pwsh -Command, in the project dir), logged as session.tests.
-    # Blank = testCommand in .claude/agent-loop.json, else none. -TestTimeoutSec (else testTimeoutSec there, else 600)
+    # Repository commands require -AllowRepoTestCommand and no explicit command. -TestTimeoutSec (else testTimeoutSec there, else 600)
     # kills a hung run and logs it as timed out.
     [string]$TestCommand = '',
     [ValidateRange(1, 86400)][int]$TestTimeoutSec = 600,
@@ -81,7 +81,8 @@ param(
     # appends findings to .claude/state/architect-ledger.jsonl, and adds its brief to the next session's brief. Off by default.
     [switch]$ArchitectReview,
     [string]$ReviewModel = 'sonnet',
-    [double]$ReviewMaxBudgetUsd = 0.5
+    [double]$ReviewMaxBudgetUsd = 0.5,
+    [switch]$AllowRepoTestCommand
 )
 if ($SoftLimit -ge $HardLimit) { throw "-SoftLimit ($SoftLimit) must be below -HardLimit ($HardLimit)." }
 if ($BoundaryLimit -ge $SoftLimit) { throw "-BoundaryLimit ($BoundaryLimit) must be below -SoftLimit ($SoftLimit); 0 turns it off." }
@@ -118,7 +119,8 @@ if (-not $ClaudePath) {
 }
 Write-Host "Claude CLI: $ClaudePath" -ForegroundColor DarkGray
 
-Set-Location $ProjectDir
+Set-Location -LiteralPath $ProjectDir -ErrorAction Stop
+$ProjectDir = (Get-Item -LiteralPath . -ErrorAction Stop).FullName
 $stateDir = Join-Path $ProjectDir '.claude/state'
 $flag = Join-Path $stateDir 'rotate.flag'
 $runDir = Join-Path $stateDir 'runs'
@@ -128,12 +130,22 @@ $handoff = Join-Path $ProjectDir $HandoffFile
 Write-Host "Handoff file: $HandoffFile" -ForegroundColor DarkGray
 New-Item -ItemType Directory -Force -Path $runDir | Out-Null
 
-# C1: -TestCommand / -TestTimeoutSec fall back to testCommand / testTimeoutSec in .claude/agent-loop.json
+# Repository settings cannot grant permission to run a test command.
+$usingRepoTestCommand = $false
 $loopCfgPath = Join-Path $ProjectDir '.claude/agent-loop.json'
 if (Test-Path -LiteralPath $loopCfgPath) {
     try {
         $loopCfg = Get-Content -LiteralPath $loopCfgPath -Raw | ConvertFrom-Json -ErrorAction Stop
-        if (-not $TestCommand -and $loopCfg.testCommand) { $TestCommand = [string]$loopCfg.testCommand }
+        if (-not $PSBoundParameters.ContainsKey('TestCommand') -and $loopCfg.testCommand) {
+            if (-not $AllowRepoTestCommand) {
+                Write-Warning 'Repository testCommand ignored. Use -TestCommand or review the project and opt in with -AllowRepoTestCommand.'
+            }
+            elseif ($loopCfg.testCommand -is [string] -and -not [string]::IsNullOrWhiteSpace($loopCfg.testCommand)) {
+                $TestCommand = $loopCfg.testCommand
+                $usingRepoTestCommand = $true
+            }
+            else { Write-Warning 'Ignoring invalid repository testCommand. Expected a nonblank string.' }
+        }
         if (-not $PSBoundParameters.ContainsKey('TestTimeoutSec') -and $loopCfg.testTimeoutSec) {
             $cfgTimeout = [int]$loopCfg.testTimeoutSec
             if ($cfgTimeout -ge 1 -and $cfgTimeout -le 86400) { $TestTimeoutSec = $cfgTimeout }
@@ -147,7 +159,10 @@ if (Test-Path -LiteralPath $loopCfgPath) {
     }
     catch { Write-Warning "$loopCfgPath unreadable, testCommand not read from it: $($_.Exception.Message)" }
 }
-if ($TestCommand) { Write-Host "Test command: $TestCommand (timeout ${TestTimeoutSec}s)" -ForegroundColor DarkGray }
+if ($usingRepoTestCommand) {
+    Write-Host ('Repository test (project, command) ' + (ConvertTo-Json -Compress -InputObject @($ProjectDir, $TestCommand))) -ForegroundColor Yellow
+}
+elseif ($TestCommand) { Write-Host "Test command: $TestCommand (timeout ${TestTimeoutSec}s)" -ForegroundColor DarkGray }
 if ($StopOnTestFailures -gt 0 -and -not $TestCommand) { Write-Warning "-StopOnTestFailures $StopOnTestFailures has no effect without a test command" }
 elseif ($StopOnTestFailures -gt 0 -and -not $UntilDone) { Write-Warning "-StopOnTestFailures only stops an -UntilDone run" }
 
@@ -762,7 +777,10 @@ for ($n = 1; $n -le $MaxSessions; $n++) {
     # C1: the repo's tests as this session (and its repair) left the tree; null without a test command
     $tests = $null
     if ($TestCommand) {
-        Write-Host "  tests: $(Limit-Text $TestCommand 90)" -ForegroundColor DarkGray
+        if ($usingRepoTestCommand) {
+            Write-Host ('  Repository test (project, command) ' + (ConvertTo-Json -Compress -InputObject @($ProjectDir, $TestCommand))) -ForegroundColor Yellow
+        }
+        else { Write-Host "  tests: $(Limit-Text $TestCommand 90)" -ForegroundColor DarkGray }
         $tests = Invoke-TestCommand $TestCommand $TestTimeoutSec (Join-Path $runDir "$stamp-s$n-tests.log")
         if ($tests.pass) { $testFailStreak = 0 } else { $testFailStreak++ }
     }

@@ -155,7 +155,7 @@ _Exactly one row above should show `active`. If a second release needs to become
 
 #### Engineering milestones
 
-- [x] [[C1]] New `-TestCommand` (also read from `testCommand` in `.claude/agent-loop.json`): run after each session with a `-TestTimeoutSec` limit, log `session.tests` (exit code, duration, the first 40 failure lines) and show it in the report. *(completed: 2026-12-01)*
+- [x] [[C1]] New `-TestCommand` (repository `testCommand` now requires `-AllowRepoTestCommand`): run after each session with a `-TestTimeoutSec` limit, log `session.tests` (exit code, duration, the first 40 failure lines) and show it in the report. *(completed: 2026-12-01)*
       `check: pwsh -NoProfile -File tests/Test-AgentLoop.ps1`
 - [x] [[C2]] `New-SessionBrief` adds the last test result, and the until-done stop logic treats `-StopOnTestFailures <n>` failures in a row as `blocked`. (depends: A4, C1) *(completed: 2026-12-01)*
       `check: pwsh -NoProfile -File tests/Test-AgentLoop.ps1`
