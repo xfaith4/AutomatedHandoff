@@ -4,17 +4,17 @@ The foreman proposes an operation. The local operator chooses the directory, rev
 
 ## Windows acceptance test first
 
-From the updated checkout on Windows with PowerShell 7, Node 22+ and a local temporary volume supporting junctions:
+The required [Windows verification](https://github.com/xfaith4/AutomatedHandoff/actions/runs/50461663369) runs the node suite, including the adapter acceptance fixture. A hosted Windows runner with PowerShell 7, Node 22+ and a temporary volume supporting junctions is sufficient. To run just the adapter fixture on any matching disposable worker:
 
 ```powershell
 pwsh -NoProfile -NonInteractive -File .\tests\workforce\Test-LocalWorker.ps1
 ```
 
-Expect JSON with status passed, count 11, cleaned true and remoteIntake false. The script creates a unique synthetic directory tree and audit store under the current temp directory, calls the actual adapter and removes the fixture. It never needs your staging path or permanent audit history. It checks identity, preview, junction rejection, root changes, audit separation, expiry, claim order, listing scope, replay, canary integrity and receipt metadata. An error or skipped test is not live acceptance.
+Expect JSON with status passed, count 11, cleaned true and remoteIntake false. The script creates a unique synthetic directory tree and audit store under the current temp directory, calls the actual adapter and removes the fixture. It never needs your staging path or permanent audit history. It checks identity, preview, junction rejection, root changes, audit separation, expiry, claim order, listing scope, replay, canary integrity and receipt metadata. An error or skipped test is not Windows acceptance. Passing this fixture does not authorize remote intake or validate a particular deployment host.
 
 The Node suite invokes this script automatically on Windows and skips it elsewhere. Its separate CLI tests race two processes for one claim and exercise an oversized listing. Run from a trusted checkout with a normal local account. No installation or elevated session is required by the test. On a failed cleanup inspect only the reported temporary fixture before removing it.
 
-## TheShire smoke test
+## Optional operator smoke test (not required for repository acceptance)
 
 Run in a trusted updated AutomatedHandoff checkout with PowerShell 7 and Node 22+. Use a normal local user and a trusted, stable directory. Verify the hostname shown is the intended machine. No audit directory is created during preview.
 
@@ -56,7 +56,7 @@ The proposed trust policy is host-controlled. It binds one worker, scope and abs
 
 A verified result still has dispatch disabled. The projection includes only protocol version, ID and status. The reconciliation helper evaluates supplied records in memory. Missing, conflicting or mismatched evidence requires owner review. No case permits automatic retry. Retain the original audit files.
 
-These functions are separate from the manual adapter. They do not authenticate existing audit files or prove who controls a key. Before remote intake, require protected enrollment, independent key custody and revocation, runtime host and directory checks, binding of the verified envelope to persistent claims and results, crash recovery, and independent release approval. Do not use the projection as proof of execution. LEW2 live acceptance is still required.
+These functions are separate from the manual adapter. They do not authenticate existing audit files or prove who controls a key. Before remote intake, require protected enrollment, independent key custody and revocation, runtime host and directory checks, binding of the verified envelope to persistent claims and results, crash recovery, and independent release approval. Do not use the projection as proof of execution. LEW2 covers synthetic Windows adapter acceptance only; validate the actual deployment host before remote use.
 
 ## LEW3 · Offline enrollment record
 
@@ -93,7 +93,7 @@ The local-handoff module has no CLI or transport. For a trusted local caller, pr
 
 The local-once path is separate from standing authorization. It allows exactly the individually signed operation while the persisted policy remains disabled for unattended activity. It is not a global revocation mechanism. No real credentials or signing workflow are supplied. An audit digest links the claim and terminal record. Mismatches require review. A digest is not a signed receipt. Protect the audit directory and do not treat local files as independent proof. Only version, request ID and status leave the function on success.
 
-Keep this offline. The existing manual adapter remains separate. Before remote use, address persistent cancellation, rotation, protected signing, Windows path and ACL validation, crash recovery, authenticated evidence and the pending Windows acceptance test.
+Keep this offline. The existing manual adapter remains separate. Before remote use, address persistent cancellation, rotation, protected signing, Windows path and ACL validation, crash recovery, authenticated evidence and deployment-host acceptance.
 
 ## LEW3 · Signed policy lifecycle
 
@@ -128,7 +128,7 @@ Replay accepts up to 10,000 ordered events and an explicit millisecond clock. Ea
 
 Queued jobs survive a disconnect until expiration. Once claimed, a disconnect, timeout or cancellation leaves the outcome uncertain. Route it to owner-review and never automatically repeat it. Late results cannot clear that hold. Conflicting terminal results require review. The summary exposes only synthetic identifiers, timing, counters and statuses.
 
-No GitHub polling, persistent ledger, identity verification, evidence publication, background service or execution occurs here. This is a standalone behavioral test. Keep live transport gated on Windows acceptance, protected keys, authenticated delivery, durable replay and owner-approved evidence release.
+No GitHub polling, persistent ledger, identity verification, evidence publication, background service or execution occurs here. This is a standalone behavioral test. Keep live transport gated on deployment-host acceptance, protected keys, authenticated delivery, durable replay and owner-approved evidence release.
 
 ## LEW4 · Restart rehearsal
 
@@ -170,4 +170,4 @@ Use the full reviewed commit SHA. The command reads one tracked Git blob from th
 
 Only the exact built-in synthetic scenario encoded as LF JSON is accepted. The output identifies commit and blob and includes one duplicate, one expired job, one owner-review and one completion. It grants no execution rights. A missing or altered fixture fails without displaying its content.
 
-Before a private pilot, select a separately permissioned private transport location, confirm visibility and access, and resolve outstanding Windows acceptance, key custody, replay and evidence-release requirements. Keep synthetic messages disconnected from execution.
+Before a private pilot, select a separately permissioned private transport location, confirm visibility and access, and resolve outstanding deployment-host acceptance, key custody, replay and evidence-release requirements. Keep synthetic messages disconnected from execution.

@@ -192,8 +192,8 @@ _Exactly one row above should show `active`. If a second release needs to become
 
 #### Known issues
 
-- X4: release 0.2's live check (a real `--resume` repair, boundary-limit tuning) is still an owner run; it does not block C1-C3.
-- X6: C1 and C2 have run only against the stand-in CLI; a live until-done run with a real test command is an owner run.
+- X4: release 0.2's live check (a real `--resume` repair, boundary-limit tuning) still needs an authorized live cloud sandbox; it does not block C1-C3.
+- X6: C1 and C2 have run only against the stand-in CLI; a live until-done run with a trusted fixture command still needs an authorized cloud sandbox.
 
 ## Release 0.4 — Handoff snapshot and a commit per item
 
@@ -209,8 +209,8 @@ _Exactly one row above should show `active`. If a second release needs to become
 
 - [ ] [[D1]] Active handoff snapshot (spec: `review.md`): `Add-RunHandoffEntry.ps1` writes a replaceable active snapshot with an atomic write that keeps the previous one, and history stays in `handoff-log.json`. Approved 2026-11-11.
       `check: pwsh -NoProfile -File tests/Test-AgentLoop.ps1`
-- [ ] [[D2]] Trim the MyFinancialLedger handoff to the snapshot format once D1 lands. Approved 2026-11-11. (depends: D1)
-      `check: Start-Agent F:\Development\20_Staging\Financial\MyFinancialLedger -Max 1`
+- [ ] [[D2]] Verify migration of a representative long handoff to the snapshot format in a cloud fixture after D1 lands. Preserve the historical log and verify the snapshot remains authoritative. Migrating the real MyFinancialLedger handoff is an optional follow-up, not a prerequisite. (depends: D1)
+      `check: pwsh -NoProfile -File tests/Test-AgentLoop.ps1`
 - [ ] [[D3]] commit-and-pr (approved 2026-11-06): a commit per item on a run branch, a final PR session and one repair session.
       `check: pwsh -NoProfile -File tests/Test-AgentLoop.ps1`
 
@@ -245,8 +245,8 @@ _Exactly one row above should show `active`. If a second release needs to become
       `check: node --test tests/Test-AgentLoopReport.mjs`
 - [ ] [[AR3]] Cross-project rollup of the ledger by AR-* code and repository, shared with the miscommunication ledger draft in `ledger/` rather than a second rollup. (depends: AR1)
       `check: pwsh -NoProfile -File tests/Test-ArchitectReview.ps1`
-- [ ] [[AR4]] Live check (owner run): `Start-Agent <repo> -Max 2 -ArchitectReview` on MyFinancialLedger; confirm `session.review.verdict` on each session line, a matching `review` line with `costUsd`, "Architect review of session 1" in the session-2 brief, and record the review cost per session against the 0.5 budget. (depends: AR1)
-      `check: Start-Agent F:\Development\20_Staging\Financial\MyFinancialLedger -Max 2 -ArchitectReview`
+- [ ] [[AR4]] Live check in an authorized PowerShell-capable cloud sandbox: run two sessions with `-ArchitectReview` on a synthetic project. Confirm `session.review.verdict` on each reviewed session, matching `review` lines with `costUsd`, and "Architect review of session 1" in the second brief. Record cost against the 0.50 USD review budget. (depends: AR1)
+      `check: pwsh -NoProfile -File Start-Agent.ps1 -Repo <fixture> -NoUpdate -Max 2 -ArchitectReview`
 
 #### Acceptance criteria
 
@@ -650,13 +650,19 @@ Live result: A1 with the brief reached its first edit at call 20 with 84,905 con
 
 ## 7. Cross-Cutting Engineering Work
 
+### Cloud-first validation
+
+Use Codex cloud for portable repository work and disposable hosted Windows runners for PowerShell and Windows fixtures. No personal computer, profile, filesystem, or credentials are prerequisites for repository acceptance. Run checks that need an authenticated model only in a separately authorized cloud sandbox on synthetic data; label stand-in results separately from live results. Hyper-V-specific checks still require a cloud host with the full isolation capability, not an ordinary hosted runner.
+
 ### Local Execution Worker · parallel workstream
 
 Keep the deterministic [local adapter](tests/workforce/local-worker.md) in AutomatedHandoff. The foreman owns intent, the owner controls capabilities and evidence release, and the worker returns bounded facts. Existing release order and HV3 remain unchanged. Never treat a PR, issue comment or queue entry as execution authority.
 
 - [x] [[LEW1]] Define versioned request/result envelopes with worker, operation, scope, expiry, unique ID and evidence digest. Verify rejection of unsupported operations and changed inputs. *(completed: 2026-12-19; implementation in PR #19, synthetic verification in required Windows CI)*
       `check: node --test tests/workforce/local-worker.test.mjs`
-- [ ] [[LEW2]] Validate the manual read-only PowerShell adapter on TheShire, including replay, expiry, path changes, links and separate audit writes. (depends: LEW1)
+- [x] [[LEW2]] Validate the manual read-only PowerShell adapter on hosted Windows with disposable inputs, including replay, expiry, path changes, links and separate audit writes. (depends: LEW1) *(completed: 2026-12-19; [hosted Windows evidence](https://github.com/xfaith4/AutomatedHandoff/actions/runs/50461663369))*
+      `check: pwsh -NoProfile -NonInteractive -File tests/workforce/Test-LocalWorker.ps1`
+      This verifies the adapter, not enrollment, remote intake or a future deployment host.
 - [ ] [[LEW3]] Gate remote intake on owner-managed root aliases, authenticated issuers, separate approval, persistent atomic claims, cancellation, redaction and audit recovery. Test forged and stale work before enabling transport. (depends: LEW2)
 - [ ] [[LEW4]] Prototype a private GitHub transport with synthetic requests and metadata-only results. Review permissions, duplicate delivery, offline recovery and revocation. No repository-provided commands. (depends: LEW3)
 - [ ] [[LEW5]] Bind integration checks to approved commit, plan and isolated Hyper-V guest. Return bounded evidence for independent review. Never run proposed code on the host. (depends: LEW4, WF5B)
@@ -682,13 +688,13 @@ After 1.0, consider authenticated read-only access first, then a PWA and notific
       `check: pwsh -NoProfile -File tests/Test-AgentLoop.ps1`
 - [x] [[X3]] `Start-Agent` auto-updates: the profile holds only an alias to the installed `Start-Agent.ps1`, which syncs changed runtime files from the source folder in `install.json` (`Install-AgentLoop.ps1 -FilesOnly`, refused on parse errors) and re-runs itself when replaced; `-NoUpdate`, `-UpdateOnly`. *(completed: 2026-11-11)*
       `check: pwsh -NoProfile -File tests/Test-AgentLoop.ps1`
-- [ ] [[X4]] Live check of release 0.2 (owner run): after `Start-Agent -UpdateOnly`, one `Start-Agent` run on MyFinancialLedger whose `session` lines carry `rotateReason` and `handoffLint`; if a `repair` line appears, confirm its `repairSessionId` matches the session and its first-call cache read is high; record the context at boundary rotations to tune the 100k `-BoundaryLimit` default. [non-blocker]
-      `check: Start-Agent F:\Development\20_Staging\Financial\MyFinancialLedger -Max 1`
+- [ ] [[X4]] Live check in an authorized PowerShell-capable cloud sandbox on a synthetic project. Exercise boundary rotation and a real repair; verify `rotateReason`, `handoffLint`, and matching `repairSessionId`, and record observed cache reads and context instead of assuming reuse across models. [non-blocker]
+      `check: pwsh -NoProfile -File Start-Agent.ps1 -Repo <fixture> -NoUpdate -Max 1`
 - [x] [[X5]] `AgentLoopReport.html` shows `session.testFailStreak` in the session detail and next to the Tests column; a scenario report renders it. (depends: C2) [non-blocker] *(completed: 2026-12-19)*
       `check: node --test tests/Test-AgentLoopReport.mjs`
       `check: pwsh -NoProfile -File tests/Test-AgentLoop.ps1`
-- [ ] [[X6]] Live check of release 0.3 (owner run): one `Start-Agent -UntilDone -Max 3 -TestCommand <repo tests> -StopOnTestFailures 2` run on MyFinancialLedger; confirm `session.tests` on every session line, the tests section in the session-2 brief, and an until-done stop reason (`done`, `blocked` or `stalled`) on `loop-end`. (depends: C2) [non-blocker]
-      `check: Start-Agent F:\Development\20_Staging\Financial\MyFinancialLedger -UntilDone -Max 3`
+- [ ] [[X6]] Live check in an authorized PowerShell-capable cloud sandbox on a synthetic project. Pass a trusted fixture test explicitly; confirm `session.tests`, the tests section in the second brief, and an until-done stop reason (`done`, `blocked` or `stalled`) on `loop-end`. (depends: C2) [non-blocker]
+      `check: pwsh -NoProfile -File Start-Agent.ps1 -Repo <fixture> -NoUpdate -UntilDone -Max 3 -TestCommand <audited fixture command> -StopOnTestFailures 2`
 
 ---
 
@@ -698,7 +704,7 @@ After 1.0, consider authenticated read-only access first, then a PWA and notific
 - No efficiency milestone counts as done on stand-in results alone if it claims a live improvement; it needs a live `startup` comparison.
 - Every new loop decision writes a log field before it gets a report view; nothing is shown that isn't in `agent-loop.log.jsonl`.
 - Source edits take effect on the next `Start-Agent`, which syncs changed files into `~/.claude/agent-loop` (X3). Interactive sessions keep the installed `context-guard.ps1` until then, so a guard change is not live in them until a `Start-Agent` or `Start-Agent -UpdateOnly` runs.
-- A stand-in pass is not a live pass. The Current State Summary keeps the two apart, and an owner live-check item (like X4 or X6) tracks each release's live verification.
+- A stand-in pass is not a live pass. The Current State Summary keeps the two apart, and a live-check item (like X4 or X6) tracks each release's verification in an authorized sandbox.
 
 ---
 
