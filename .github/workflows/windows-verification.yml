@@ -28,6 +28,12 @@ jobs:
         run: |
           node --test ./tests/Test-AgentLoopReport.mjs
           exit $LASTEXITCODE
+      - name: Verify the local worker protocol with disposable fixtures
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          node --test ./tests/workforce/local-worker.test.mjs
+          exit $LASTEXITCODE
       - name: Architect review suite
         if: ${{ !cancelled() }}
         shell: pwsh

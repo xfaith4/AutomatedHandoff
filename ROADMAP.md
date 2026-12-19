@@ -654,7 +654,7 @@ Live result: A1 with the brief reached its first edit at call 20 with 84,905 con
 
 Keep the deterministic [local adapter](tests/workforce/local-worker.md) in AutomatedHandoff. The foreman owns intent, the owner controls capabilities and evidence release, and the worker returns bounded facts. Existing release order and HV3 remain unchanged. Never treat a PR, issue comment or queue entry as execution authority.
 
-- [ ] [[LEW1]] Define versioned request/result envelopes with worker, operation, scope, expiry, unique ID and evidence digest. Verify rejection of unsupported operations and changed inputs.
+- [x] [[LEW1]] Define versioned request/result envelopes with worker, operation, scope, expiry, unique ID and evidence digest. Verify rejection of unsupported operations and changed inputs. *(completed: 2026-12-19; implementation in PR #19, synthetic verification in required Windows CI)*
       `check: node --test tests/workforce/local-worker.test.mjs`
 - [ ] [[LEW2]] Validate the manual read-only PowerShell adapter on TheShire, including replay, expiry, path changes, links and separate audit writes. (depends: LEW1)
 - [ ] [[LEW3]] Gate remote intake on owner-managed root aliases, authenticated issuers, separate approval, persistent atomic claims, cancellation, redaction and audit recovery. Test forged and stale work before enabling transport. (depends: LEW2)
