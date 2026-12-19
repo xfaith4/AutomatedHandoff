@@ -28,7 +28,7 @@ jobs:
         run: |
           pwsh -NoProfile -File ./tests/Test-ArchitectReview.ps1
           exit $LASTEXITCODE
-      - name: Test-command policy regression scenarios
+      - name: Test-command and handoff-repair regression scenarios
         if: ${{ !cancelled() }}
         shell: pwsh
         run: |
@@ -50,7 +50,8 @@ jobs:
           Set-Content -LiteralPath $HandoffPath -Value ($entry + [Environment]::NewLine + $prior)
           '@ | Set-Content -LiteralPath $fixture -Encoding utf8
           $failed = @()
-          foreach ($case in 'tests-config-default','tests-config-empty','tests-config-explicit','tests-config') {
+          foreach ($case in 'tests-config-default','tests-config-empty','tests-config-explicit','tests-config',
+              'repair-noentry','repair-lint','repair-model-override','repair-optout') {
             pwsh -NoProfile -File ./tests/Test-AgentLoop.ps1 -Only $case -WorkDir (Join-Path $env:RUNNER_TEMP $case)
             if ($LASTEXITCODE -ne 0) { $failed += $case }
           }
@@ -66,11 +67,13 @@ jobs:
           Copy-Item -Path './Start-Agent.ps1','./Resolve-HandoffFile.ps1' -Destination $fixture
           New-Item -ItemType File -Path (Join-Path $fixture 'current-handoff.md') | Out-Null
           @'
-          param([switch]$AllowRepoTestCommand, [string]$TestCommand)
+          param([switch]$AllowRepoTestCommand, [string]$TestCommand, [string]$RepairModel)
           [pscustomobject]@{
             allowed = [bool]$AllowRepoTestCommand
             specified = $PSBoundParameters.ContainsKey('TestCommand')
             command = $TestCommand
+            repairSpecified = $PSBoundParameters.ContainsKey('RepairModel')
+            repairModel = $RepairModel
           }
           '@ | Set-Content -LiteralPath (Join-Path $fixture 'Start-AgentLoop.ps1')
           $entry = Join-Path $fixture 'Start-Agent.ps1'
@@ -80,5 +83,8 @@ jobs:
           if (-not $empty.allowed -or -not $empty.specified -or $empty.command -cne '') { throw 'Empty override was not preserved' }
           $explicit = & $entry $fixture -NoUpdate -TestCommand 'synthetic command text'
           if ($explicit.allowed -or -not $explicit.specified -or $explicit.command -cne 'synthetic command text') { throw 'Explicit argument was not preserved' }
-          '3 wrapper forwarding checks passed (no commands executed)'
+          if ($default.repairSpecified) { throw 'Wrapper must leave the loop repair-model default in place' }
+          $repair = & $entry $fixture -NoUpdate -RepairModel haiku
+          if (-not $repair.repairSpecified -or $repair.repairModel -cne 'haiku') { throw 'Repair model override was not forwarded' }
+          '5 wrapper forwarding checks passed (no commands executed)'
           exit 0

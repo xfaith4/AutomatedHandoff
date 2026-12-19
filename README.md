@@ -120,6 +120,7 @@ Start-Agent . -UntilDone -Max 20 -MaxCost 60 -TestCommand 'pwsh -File tests\Run.
 | `-NoBrief` | off | Skip the pre-session brief. |
 | `-BriefMaxChars` | `4000` | Cap on the brief. The roadmap part is cut first. |
 | `-NoRepair` | off | Don't resume a session that left no valid handoff entry. |
+| `-RepairModel` | `sonnet` | Model requested only for handoff repairs; does not change the main session model. |
 | `-TestCommand` | none | Command to run after each session. Takes precedence over repository settings, including an explicit empty string. |
 | `-AllowRepoTestCommand` | off | Permit the reviewed `testCommand` from `.claude/agent-loop.json` for this run only. |
 | `-TestTimeoutSec` | `600` | Kill the test command after this long. Falls back to `testTimeoutSec`. |
@@ -200,7 +201,7 @@ Inside a loop run, the `Stop` hook blocks once with the list of problems. The lo
 
 ### Handoff repair
 
-If a session leaves no new entry, or an entry that fails the lint, the loop resumes it once while its prompt cache is still warm: `claude -p --resume <sessionId> --max-turns 5` with a fixed prompt that lists the problems. The repair is logged as a `repair` line, and its cost counts toward the run totals. It never runs after a usage limit or a DONE entry. `-NoRepair` turns it off.
+If a session leaves no new entry, or an entry that fails the lint, the loop resumes it once: `claude -p --resume <sessionId> --max-turns 5 --model <RepairModel>` with a fixed prompt that lists the problems. The repair log records the requested `model` and `modelUsed` when the CLI reports it. A model switch can affect cache reuse; the repair cost still counts toward the run totals. It never runs after a usage limit or a DONE entry. `-NoRepair` turns it off.
 
 ### Test command
 
