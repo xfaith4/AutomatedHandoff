@@ -1,0 +1,54 @@
+name: PR 28 isolated Windows verification
+on:
+  push:
+    branches: [verify/pr28-windows-20261219]
+    paths: [.github/workflows/pr28-windows-verification.yml]
+permissions: {}
+jobs:
+  verify:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - name: Fetch exact public PR commit without credentials
+        shell: pwsh
+        run: |
+          git init .
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git fetch --no-tags --depth=1 https://github.com/xfaith4/AutomatedHandoff.git d6d91aefd90e89e16bdbc21aca7f6d90af9b18c1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git -c advice.detachedHead=false checkout --detach FETCH_HEAD
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ((git rev-parse HEAD) -ne 'd6d91aefd90e89e16bdbc21aca7f6d90af9b18c1') { throw 'Unexpected checkout' }
+          $PSVersionTable.PSVersion.ToString()
+      - name: Architect review suite
+        shell: pwsh
+        run: |
+          pwsh -NoProfile -File ./tests/Test-ArchitectReview.ps1
+          exit $LASTEXITCODE
+      - name: Test-command policy regression scenarios
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          # The user's handoff writer isn't in this repo. Only the fake CLI uses this
+          # synthetic substitute; it writes a fixture entry and runs no commands.
+          $fixture = Join-Path $HOME '.claude/scripts/Add-RunHandoffEntry.ps1'
+          if (Test-Path $fixture) { throw 'Unexpected existing helper; refusing to overwrite' }
+          New-Item -ItemType Directory -Force (Split-Path $fixture) | Out-Null
+          @'
+          param([string]$HandoffPath, [switch]$SkipProgress, [string]$Summary,
+            [string]$Did, [string]$Verified, [string]$SafeToProceed, [string]$Next,
+            [string]$NextLabel, [string]$Owner)
+          $prior = Get-Content -LiteralPath $HandoffPath -Raw
+          $entry = @(
+            '# Test handoff', '', "## $(Get-Date -Format yyyy-MM-dd) — $Summary ($NextLabel next)", '',
+            "- **Did:** $Did", "- **Verified:** $Verified", "- **Safe to proceed:** $SafeToProceed",
+            "- **Next:** $Next", "- **Owner:** $Owner", ''
+          ) -join [Environment]::NewLine
+          Set-Content -LiteralPath $HandoffPath -Value ($entry + [Environment]::NewLine + $prior)
+          '@ | Set-Content -LiteralPath $fixture -Encoding utf8
+          $failed = @()
+          foreach ($case in 'tests-config-default','tests-config-empty','tests-config-explicit','tests-config') {
+            pwsh -NoProfile -File ./tests/Test-AgentLoop.ps1 -Only $case -WorkDir (Join-Path $env:RUNNER_TEMP $case)
+            if ($LASTEXITCODE -ne 0) { $failed += $case }
+          }
+          if ($failed.Count) { throw "Failed scenarios: $($failed -join ', ')" }
