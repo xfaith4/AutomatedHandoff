@@ -23,7 +23,13 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if ((git rev-parse HEAD) -ne $env:GITHUB_SHA) { throw 'Unexpected checkout' }
           $PSVersionTable.PSVersion.ToString()
+      - name: Render a report with synthetic test results
+        shell: pwsh
+        run: |
+          node --test ./tests/Test-AgentLoopReport.mjs
+          exit $LASTEXITCODE
       - name: Architect review suite
+        if: ${{ !cancelled() }}
         shell: pwsh
         run: |
           pwsh -NoProfile -File ./tests/Test-ArchitectReview.ps1

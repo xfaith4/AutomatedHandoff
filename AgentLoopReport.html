@@ -63,6 +63,7 @@
   .badge.bad { color: var(--bad); background: var(--bad-bg); }
   .badge.info { color: var(--info); background: var(--info-bg); }
   .badge.warn { color: var(--warn); background: var(--warn-bg); }
+  .test-streak { margin-inline-start: 6px; color: var(--muted); font-size: 12px; }
 
   dl.meta { display: grid; grid-template-columns: max-content 1fr; gap: 2px 16px; margin: 12px 0 0; font-size: 13px; }
   dl.meta dt { color: var(--muted); }
@@ -428,7 +429,7 @@
           el('td', {}, badge(rec.outcome ?? 'incomplete', OUTCOME_TONE[rec.outcome ?? 'incomplete'] ?? 'warn')),
           el('td', {}, rec.rotateReason ? badge(rotateLabel(rec.rotateReason), rec.rotateReason === 'hard-limit' ? 'warn' : 'info') : '—'),
           el('td', {}, rec.success === true ? badge('success', 'ok') : rec.success === false ? badge('fail', 'bad') : '—'),
-          el('td', {}, testsBadge(rec.tests)),
+          el('td', {}, testsBadge(rec.tests), testsStreakBadge(rec)),
           el('td', { class: 'num' }, rec.turns ?? '—'),
           el('td', { class: 'num' }, fmtCost(rec.costUsd)),
           el('td', { class: 'num' }, rec.denials ? rec.denials.length : '—'),
@@ -474,6 +475,22 @@
     return t.timedOut ? badge('timeout', 'warn') : badge(t.error ? 'not run' : 'fail', 'bad');
   }
 
+  // Older logs omit the streak. Don't infer it across missing sessions or from a test result.
+  function testStreak(rec) {
+    const n = rec.testFailStreak;
+    return rec.tests && typeof rec.tests === 'object' && Number.isSafeInteger(n) && n >= 0 ? n : null;
+  }
+
+  function testsStreakBadge(rec) {
+    const n = testStreak(rec);
+    return n > 0 ? el('span', { class: 'test-streak' }, `${n} in a row`) : null;
+  }
+
+  function testsStreakDetail(rec) {
+    const n = testStreak(rec);
+    return n === null ? null : `${n} consecutive test ${n === 1 ? 'failure' : 'failures'}`;
+  }
+
   function testsText(t) {
     if (!t || typeof t !== 'object') return null;
     const dur = typeof t.durationSec === 'number' ? `${t.durationSec}s` : '?';
@@ -496,7 +513,8 @@
       ['Handoff entry', rec.handoffEntry], ['Handoff next', rec.handoffNext], ['Handoff owner', rec.handoffOwner], ['Safe to proceed', rec.handoffSafe],
       ['Handoff lint', lintText(rec.handoffLint)], ['Handoff repair', repairText(rec.repair)],
       ['Repair stream log', rec.repair?.rawLog],
-      ['Tests', testsText(rec.tests)], ['Test log', rec.tests?.log ? el('a', { href: fileHref(rec.tests.log), target: '_blank', rel: 'noopener' }, rec.tests.log) : null]
+      ['Tests', testsText(rec.tests)], ['Test failure streak', testsStreakDetail(rec)],
+      ['Test log', rec.tests?.log ? el('a', { href: fileHref(rec.tests.log), target: '_blank', rel: 'noopener' }, rec.tests.log) : null]
     ].filter(([, v]) => v != null && v !== '');
     const failLines = rec.tests && !rec.tests.pass ? [].concat(rec.tests.failureLines ?? []) : [];
     return [

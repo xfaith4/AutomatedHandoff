@@ -111,7 +111,7 @@ As of 2026-12-03:
 - **Verified by stand-in:** 75 scenarios in `tests/Test-AgentLoop.ps1` pass against `tests/Fake-Claude.ps1`, covering every item above.
 - **Verified live:** release 0.1 only. Two single-session runs on MyFinancialLedger on 2026-11-11 (A1 with the brief, A7 without it) showed 0 MCP servers, about 48k first-call context, and the first edit at call 20 vs 30. That is n=1 per arm, on different items.
 - **Not verified live:** everything from release 0.2 onward (X4), test commands and `-StopOnTestFailures` (X6), and an end-to-end until-done run on a real roadmap (X6).
-- **Known gaps:** the lint checks the handoff's shape, not its truth, so only `-TestCommand` checks claims. The report doesn't show `testFailStreak` (X5). The 100k `-BoundaryLimit` default is untuned.
+- **Known gaps:** the lint checks the handoff's shape, not its truth, so only `-TestCommand` checks claims. The 100k `-BoundaryLimit` default is untuned.
 - **Next:** C3 (`-RepairModel`), which closes release 0.3.
 - **Built ahead of its release (2026-12-16, approved by Ben):** AR1, the opt-in `-ArchitectReview` step of release 0.5. Verified by stand-in: 11 reviewer scenarios and the full `tests/Test-AgentLoop.ps1` suite pass (2026-12-17); merged in PR 1. Not verified live (AR4).
 
@@ -193,7 +193,6 @@ _Exactly one row above should show `active`. If a second release needs to become
 #### Known issues
 
 - X4: release 0.2's live check (a real `--resume` repair, boundary-limit tuning) is still an owner run; it does not block C1-C3.
-- X5: C2 logs `testFailStreak`, but `AgentLoopReport.html` does not show it yet.
 - X6: C1 and C2 have run only against the stand-in CLI; a live until-done run with a real test command is an owner run.
 
 ## Release 0.4 — Handoff snapshot and a commit per item
@@ -685,7 +684,8 @@ After 1.0, consider authenticated read-only access first, then a PWA and notific
       `check: pwsh -NoProfile -File tests/Test-AgentLoop.ps1`
 - [ ] [[X4]] Live check of release 0.2 (owner run): after `Start-Agent -UpdateOnly`, one `Start-Agent` run on MyFinancialLedger whose `session` lines carry `rotateReason` and `handoffLint`; if a `repair` line appears, confirm its `repairSessionId` matches the session and its first-call cache read is high; record the context at boundary rotations to tune the 100k `-BoundaryLimit` default. [non-blocker]
       `check: Start-Agent F:\Development\20_Staging\Financial\MyFinancialLedger -Max 1`
-- [ ] [[X5]] `AgentLoopReport.html` shows `session.testFailStreak` in the session detail and next to the Tests column; a scenario report renders it. (depends: C2) [non-blocker]
+- [x] [[X5]] `AgentLoopReport.html` shows `session.testFailStreak` in the session detail and next to the Tests column; a scenario report renders it. (depends: C2) [non-blocker] *(completed: 2026-12-19)*
+      `check: node --test tests/Test-AgentLoopReport.mjs`
       `check: pwsh -NoProfile -File tests/Test-AgentLoop.ps1`
 - [ ] [[X6]] Live check of release 0.3 (owner run): one `Start-Agent -UntilDone -Max 3 -TestCommand <repo tests> -StopOnTestFailures 2` run on MyFinancialLedger; confirm `session.tests` on every session line, the tests section in the session-2 brief, and an until-done stop reason (`done`, `blocked` or `stalled`) on `loop-end`. (depends: C2) [non-blocker]
       `check: Start-Agent F:\Development\20_Staging\Financial\MyFinancialLedger -UntilDone -Max 3`
