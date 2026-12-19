@@ -358,7 +358,7 @@ $scenarios = [ordered]@{
     # B5: a session with no new entry is resumed once (same session id, --max-turns 5, the session's own brief and MCP
     # args); the repaired entry counts for the session, its cost and tokens reach the totals, and a flag the repair
     # writes does not turn a finished session into a rotation. The DONE session is not repaired.
-    'repair-noentry'    = @{ args = @{ UntilDone = $true }
+    'repair-noentry'    = @{ args = @{ UntilDone = $true; Model = 'opus' }
         steps = @(@{ noEntry = $true; repair = 'entry'; repairLabel = 'A2'; repairCost = 0.25; repairRotate = $true }, @{ label = 'DONE'; next = 'DONE: all items closed' })
         stop = 'done'; sessions = 2
         check = {
@@ -379,6 +379,9 @@ $scenarios = [ordered]@{
                     if ($r.costUsd -ne 0.25 -or $r.tokens -ne 5000 -or $r.turns -ne 2) { "repair cost/tokens/turns $($r.costUsd)/$($r.tokens)/$($r.turns)" }
                     if (-not (Test-Path -LiteralPath $r.rawLog) -or $r.rawLog -notmatch '-s1-repair\.jsonl$') { "repair rawLog $($r.rawLog)" }
                 }
+                if ((& $at $ra '--model') -ne 'sonnet' -or @($ra | Where-Object { $_ -eq '--model' }).Count -ne 1) { 'repair did not receive exactly one Sonnet model flag' }
+                if ((& $at $ca '--model') -ne 'opus') { 'main session did not keep Opus' }
+                if ($rl[0].model -ne 'sonnet' -or $rl[0].modelUsed -ne 'claude-sonnet-fake' -or $s[0].repair.model -ne 'sonnet') { 'default repair model was not logged' }
                 if ((& $at $ra '--resume') -ne 'fake-1') { "--resume $(& $at $ra '--resume')" }
                 if ((& $at $ra '--max-turns') -ne '5') { "--max-turns $(& $at $ra '--max-turns')" }
                 if ((& $at $ra '-p') -notmatch '^HANDOFF REPAIR: .*no entry written.*Add-RunHandoffEntry\.ps1 -HandoffPath current-handoff\.md') { "repair prompt: $(& $at $ra '-p')" }
@@ -422,13 +425,33 @@ $scenarios = [ordered]@{
             )
         }
     }
-    'repair-optout'     = @{ args = @{ NoRepair = $true }; steps = @(@{ noEntry = $true; repair = 'entry' }); stop = 'finished'; sessions = 1
+    'repair-model-override' = @{ args = @{ RepairModel = 'haiku'; ExtraArgs = @('--model=fable', '--model', 'opus') }
+        steps = @(@{ noEntry = $true; repair = 'entry' }); stop = 'finished'; sessions = 1
+        check = {
+            param($lines, $dir)
+            $repair = $lines | Where-Object type -eq 'repair' | Select-Object -First 1
+            $main = $lines | Where-Object type -eq 'session' | Select-Object -First 1
+            $start = $lines | Where-Object type -eq 'loop-start' | Select-Object -First 1
+            $ra = @((Get-Content (Join-Path $dir '.claude/state/fake-repair-1.json') -Raw | ConvertFrom-Json).args)
+            $ca = @((Get-Content (Join-Path $dir '.claude/state/fake-call-1.json') -Raw | ConvertFrom-Json).args)
+            $ri = [array]::IndexOf($ra, '--model')
+            $ci = [array]::IndexOf($ca, '--model')
+            @(
+                if ($ri -lt 0 -or $ra[$ri + 1] -ne 'haiku' -or @($ra | Where-Object { $_ -match '^--model(?:=|$)' }).Count -ne 1) { 'repair model was overridden by CLI extras' }
+                if ($ci -lt 0 -or $ca[$ci + 1] -ne 'fable' -or @($ca | Where-Object { $_ -match '^--model(?:=|$)' }).Count -ne 1) { 'main session did not retain its independent model' }
+                if ($start.repairModel -ne 'haiku' -or $repair.model -ne 'haiku' -or $repair.modelUsed -ne 'claude-haiku-fake' -or $main.repair.modelUsed -ne 'claude-haiku-fake') { 'requested or reported repair model not logged' }
+                if (-not $repair.success -or -not $repair.lintPass) { 'repair with a custom model did not write a valid handoff' }
+            )
+        }
+    }
+    'repair-optout'     = @{ args = @{ NoRepair = $true; RepairModel = 'haiku' }; steps = @(@{ noEntry = $true; repair = 'entry' }); stop = 'finished'; sessions = 1
         check = {
             param($lines, $dir)
             @(
                 if (@($lines | Where-Object type -eq 'repair').Count) { 'repair line with -NoRepair' }
                 if (Test-Path (Join-Path $dir '.claude/state/fake-repair-1.json')) { 'claude --resume called with -NoRepair' }
                 if (($lines | Where-Object type -eq 'loop-start').repair -ne $false) { 'loop-start.repair is not false' }
+                if ($null -ne ($lines | Where-Object type -eq 'loop-start').repairModel) { 'repair-model selection logged as active with -NoRepair' }
                 if ($null -ne ($lines | Where-Object type -eq 'session').repair) { 'session.repair set with -NoRepair' }
             )
         }

@@ -44,7 +44,8 @@ param(
     [double]$ReviewMaxBudgetUsd, # AR1: --max-budget-usd per review call (loop default: 0.5)
     [switch]$NoUpdate,           # skip the sync from the source folder
     [switch]$UpdateOnly,         # sync from the source folder, then stop
-    [switch]$AllowRepoTestCommand
+    [switch]$AllowRepoTestCommand,
+    [ValidateNotNullOrEmpty()][ValidatePattern('\S')][string]$RepairModel  # repair only; loop default is sonnet
 )
 # No Set-StrictMode here: it would carry into Start-AgentLoop.ps1, which is not written for it.
 $ErrorActionPreference = 'Stop'
@@ -122,6 +123,7 @@ if ($PSBoundParameters.ContainsKey('StopOnTestFailures')) { $loopArgs.StopOnTest
 if ($Model) { $loopArgs.Model = $Model }
 if ($ArchitectReview) { $loopArgs.ArchitectReview = $true }
 if ($ReviewModel) { $loopArgs.ReviewModel = $ReviewModel }
+if ($PSBoundParameters.ContainsKey('RepairModel')) { $loopArgs.RepairModel = $RepairModel }
 if ($PSBoundParameters.ContainsKey('ReviewMaxBudgetUsd')) { $loopArgs.ReviewMaxBudgetUsd = $ReviewMaxBudgetUsd }
 if ($PSBoundParameters.ContainsKey('FallbackModels')) { $loopArgs.FallbackModels = @($FallbackModels) }
 if ($McpConfig) { $loopArgs.McpConfig = (Resolve-Path $McpConfig -ErrorAction Stop).Path }

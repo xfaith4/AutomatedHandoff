@@ -82,22 +82,32 @@ param(
     [switch]$ArchitectReview,
     [string]$ReviewModel = 'sonnet',
     [double]$ReviewMaxBudgetUsd = 0.5,
-    [switch]$AllowRepoTestCommand
+    [switch]$AllowRepoTestCommand,
+    [ValidateNotNullOrEmpty()][ValidatePattern('\S')][string]$RepairModel = 'sonnet'
 )
 if ($SoftLimit -ge $HardLimit) { throw "-SoftLimit ($SoftLimit) must be below -HardLimit ($HardLimit)." }
 if ($BoundaryLimit -ge $SoftLimit) { throw "-BoundaryLimit ($BoundaryLimit) must be below -SoftLimit ($SoftLimit); 0 turns it off." }
 if ($McpConfig -and -not (Test-Path -LiteralPath $McpConfig -PathType Leaf)) { throw "-McpConfig file not found: $McpConfig" }
 if ($McpConfig) { $McpConfig = (Resolve-Path -LiteralPath $McpConfig).Path }
 
-# Lift a '--model x' out of -ExtraArgs so the loop owns the model and can fall back from it
+# Keep the primary model in one place so CLI extras cannot override the repair model.
 $ExtraArgs = @($ExtraArgs)
-$mi = [array]::IndexOf($ExtraArgs, '--model')
-if ($mi -ge 0) {
-    if ($mi + 1 -ge $ExtraArgs.Count) { throw "'--model' in -ExtraArgs has no value." }
-    if (-not $Model) { $Model = $ExtraArgs[$mi + 1] }
-    else { Write-Warning "-Model $Model given; '--model $($ExtraArgs[$mi + 1])' in -ExtraArgs ignored" }
-    $ExtraArgs = @(for ($j = 0; $j -lt $ExtraArgs.Count; $j++) { if ($j -ne $mi -and $j -ne $mi + 1) { $ExtraArgs[$j] } })
-}
+$ExtraArgs = @(for ($j = 0; $j -lt $ExtraArgs.Count; $j++) {
+        $arg = $ExtraArgs[$j]
+        if ($arg -ceq '--model') {
+            if ($j + 1 -ge $ExtraArgs.Count -or $ExtraArgs[$j + 1] -match '^--' -or
+                [string]::IsNullOrWhiteSpace($ExtraArgs[$j + 1])) { throw "'--model' in -ExtraArgs has no value." }
+            $j++
+            $extraModel = $ExtraArgs[$j]
+        }
+        elseif ($arg -cmatch '^--model=(.*)$') {
+            $extraModel = $Matches[1]
+            if ([string]::IsNullOrWhiteSpace($extraModel)) { throw "'--model' in -ExtraArgs has no value." }
+        }
+        else { $arg; continue }
+        if (-not $Model) { $Model = $extraModel }
+        else { Write-Warning "-Model $Model given; '--model $extraModel' in -ExtraArgs ignored" }
+    })
 # Index 0 is -Model ('' = the CLI default); the rest are tried in order after a usage limit
 $modelChain = @(@($Model) + @($FallbackModels | Where-Object { $_ -and $_ -ne $Model } | Select-Object -Unique))
 
@@ -524,25 +534,25 @@ function New-SessionBrief($Handoff, [int]$Session, [string]$SinceHead, [string]$
 }
 
 function Invoke-HandoffRepair([string]$SessionId, [string]$Trigger, [string[]]$Problems, [string]$LogFile, [string[]]$SessionArgs) {
-    # B5: one `claude -p --resume <id>` call right after the session ended, so its prompt cache is still warm.
-    # $SessionArgs repeats the session's MCP, brief and extra args: a different system prompt or tool set would
-    # miss the cache. The prompt is one line without double quotes (Windows argument passing, claude.cmd).
+    # Resume once with the same MCP, brief and tool arguments, but use the separate repair model.
+    # A model switch can change cache reuse. The prompt is one line without double quotes (claude.cmd).
     $why = if ($Problems.Count) { ($Problems -join '; ') -replace '"', '' -replace '\s+', ' ' } else { 'no entry written' }
     $text = "HANDOFF REPAIR: this session ended without a valid handoff entry ($why). Do no other work. " +
     "Write the run handoff entry now with Add-RunHandoffEntry.ps1 -HandoffPath $HandoffFile as rule 30-run-handoff.md describes: " +
     "what this session did, the commands it verified with, Safe to proceed yes or no, a Next naming a roadmap item ID, file or command, and the Owner line. Then stop."
     $r = [ordered]@{ trigger = $Trigger; problemsBefore = @($Problems); repairSessionId = $null; exitCode = $null; success = $false
+        model = $RepairModel; modelUsed = $null
         subtype = $null; turns = $null; costUsd = $null; tokens = [long]0; durationSec = $null; rawLog = $LogFile }
-    Write-Host "  handoff repair ($Trigger): resuming $SessionId with --max-turns 5" -ForegroundColor Magenta
+    Write-Host "  handoff repair ($Trigger): resuming $SessionId with $RepairModel (--max-turns 5)" -ForegroundColor Magenta
     $t0 = Get-Date
     $res = $null; $rid = $null; $turnsSum = 0; $tokensSum = [long]0   # X2: sum per-segment turns/tokens
     $global:LASTEXITCODE = 0
     try {
-        & $ClaudePath -p $text --resume $SessionId --max-turns 5 --permission-mode $PermissionMode --output-format stream-json --verbose @SessionArgs |
+        & $ClaudePath -p $text --resume $SessionId --max-turns 5 --permission-mode $PermissionMode --output-format stream-json --verbose --model $RepairModel @SessionArgs |
             Tee-Object -FilePath $LogFile |
             ForEach-Object {
                 try { $e = $_ | ConvertFrom-Json -ErrorAction Stop } catch { return }
-                if ($e.type -eq 'system' -and $e.subtype -eq 'init') { $rid = $e.session_id }
+                if ($e.type -eq 'system' -and $e.subtype -eq 'init') { $rid = $e.session_id; $r.modelUsed = $e.model }
                 elseif ($e.type -eq 'assistant') {
                     $e.message.content | Where-Object type -eq 'text' | ForEach-Object {
                         Write-Host $_.text -ForegroundColor DarkGray
@@ -634,7 +644,7 @@ Write-LoopLog 'loop-start' ([ordered]@{
         rateLimitWaitMinutes = $RateLimitWaitMinutes
         model = if ($Model) { $Model } else { $null }; fallbackModels = @($modelChain | Select-Object -Skip 1)
         softLimit = $SoftLimit; hardLimit = $HardLimit; boundaryLimit = $BoundaryLimit; mcp = $mcpMode; hygieneHook = $hygieneMode
-        repair = -not $NoRepair
+        repair = -not $NoRepair; repairModel = if ($NoRepair) { $null } else { $RepairModel }
         testCommand = if ($TestCommand) { $TestCommand } else { $null }; testTimeoutSec = $TestTimeoutSec
         stopOnTestFailures = $StopOnTestFailures
         architectReview = [bool]$ArchitectReview; reviewModel = if ($ArchitectReview) { $ReviewModel } else { $null }
@@ -752,7 +762,7 @@ for ($n = 1; $n -le $MaxSessions; $n++) {
         # The repair session can trip the guard again (context is past the boundary or soft limit), which would
         # change this session's outcome; the main session's rotate.flag, or its absence, is what counts.
         $flagBytes = if (Test-Path -LiteralPath $flag) { [IO.File]::ReadAllBytes($flag) } else { $null }
-        $repair = Invoke-HandoffRepair $sid $trigger ($wroteEntry ? $lintFail : @()) (Join-Path $runDir "$stamp-s$n-repair.jsonl") (@($mcpArgs) + @('--add-dir', $hygieneDir) + @($briefArgs) + @($modelArgs) + @($ExtraArgs))
+        $repair = Invoke-HandoffRepair $sid $trigger ($wroteEntry ? $lintFail : @()) (Join-Path $runDir "$stamp-s$n-repair.jsonl") (@($mcpArgs) + @('--add-dir', $hygieneDir) + @($briefArgs) + @($ExtraArgs))
         if ($null -eq $flagBytes) { Remove-Item -LiteralPath $flag -ErrorAction Ignore } else { [IO.File]::WriteAllBytes($flag, $flagBytes) }
         $before = $brief
         $brief = Get-HandoffBrief $handoff

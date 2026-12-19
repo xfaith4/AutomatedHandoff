@@ -38,7 +38,9 @@ if ($ri -ge 0) {
     $s = $steps[[math]::Min($i, $steps.Count) - 1]
     @{ args = @($args) } | ConvertTo-Json -Depth 4 | Set-Content (Join-Path $stateDir "fake-repair-$i.json")
     $rid = "$(@($args)[$ri + 1])"
-    P @{ type = 'system'; subtype = 'init'; session_id = $rid; permissionMode = 'auto' }
+    $repairModelIndex = [array]::IndexOf(@($args), '--model')
+    $repairInitModel = if ($repairModelIndex -ge 0) { "claude-$(@($args)[$repairModelIndex + 1])-fake" } else { 'fake-resumed' }
+    P @{ type = 'system'; subtype = 'init'; session_id = $rid; permissionMode = 'auto'; model = $repairInitModel }
     P @{ type = 'assistant'; message = @{ content = @(@{ type = 'text'; text = "fake repair of $rid" }) } }
     if ($s.repair) {
         $good = $s.repair -eq 'entry'

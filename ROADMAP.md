@@ -123,7 +123,7 @@ As of 2026-12-03:
 | ------- | ------- | ------------------------------------------------------------------ | --------------------------------- |
 | 0.1     | done    | Baseline, cache visibility, loop-built brief, loop-only Stop guard | done 2026-11-11 (Section 6)       |
 | 0.2     | done    | Handoff quality checks and rotation when an item finishes          | done 2026-11-30 (Section 6)       |
-| 0.3     | active  | Tests run between sessions; cheaper model for repair sessions      | ready (C3 next)                   |
+| 0.3     | active  | Tests run between sessions; cheaper model for repair sessions      | C3 built; X4/X6 live checks pending                   |
 | 0.4     | planned | Handoff snapshot (review.md) and a commit per item                 | planned (D1, D2 approved)         |
 | 0.5     | planned | Read-only Architect review between sessions                        | planned (AR1 built 2026-12-16)    |
 | 0.6 | planned | Repository discovery | planned |
@@ -159,12 +159,13 @@ _Exactly one row above should show `active`. If a second release needs to become
       `check: pwsh -NoProfile -File tests/Test-AgentLoop.ps1`
 - [x] [[C2]] `New-SessionBrief` adds the last test result, and the until-done stop logic treats `-StopOnTestFailures <n>` failures in a row as `blocked`. (depends: A4, C1) *(completed: 2026-12-01)*
       `check: pwsh -NoProfile -File tests/Test-AgentLoop.ps1`
-- [ ] [[C3]] `-RepairModel` (default `sonnet`) for B5 repair sessions, logged on the `repair` line. (depends: B5)
-      `check: pwsh -NoProfile -File tests/Test-AgentLoop.ps1`
+- [x] [[C3]] `-RepairModel` (default `sonnet`) for B5 repair sessions, logged on the `repair` line. (depends: B5) *(completed: 2026-12-19)*
+      `check: pwsh -NoProfile -File tests/Test-AgentLoop.ps1 -Only repair-model-override`
 
 #### Acceptance criteria
 
 - Scenarios with a passing and a failing `-TestCommand` pass, and the failure text shows up in the next session's recorded brief.
+- Repairs request Sonnet by default or the explicit `-RepairModel`, without changing the session model. The repair log shows the requested model and the CLI-reported model when available.
 
 #### Out of scope
 
