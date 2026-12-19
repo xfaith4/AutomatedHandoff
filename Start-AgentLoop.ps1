@@ -935,6 +935,7 @@ for ($n = 1; $n -le $MaxSessions; $n++) {
         handoffLint  = $handoffLint
         # B5: the repair line's outcome, null when no repair ran (its cost and tokens are in the loop totals, not costUsd/tokens)
         repair       = if ($repair) { [ordered]@{ trigger = $repair.trigger; success = $repair.success; entryWritten = $repair.entryWritten
+                model = $repair.model; modelUsed = $repair.modelUsed
                 lintPass = $repair.lintPass; turns = $repair.turns; costUsd = $repair.costUsd; tokens = $repair.tokens; rawLog = $repair.rawLog } }
         startup      = $startup
         brief        = $briefInfo
